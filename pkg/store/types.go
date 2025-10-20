@@ -17,12 +17,14 @@ package store
 import (
 	"sync"
 
+	container "cloud.google.com/go/container/apiv1"
 	"github.com/danielfoehrkn/kubeswitch/pkg/store/doks"
 	gardenclient "github.com/danielfoehrkn/kubeswitch/pkg/store/gardener/copied_gardenctlv2"
 	"github.com/danielfoehrkn/kubeswitch/pkg/store/plugins"
 	"github.com/danielfoehrkn/kubeswitch/types"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/containerservice/armcontainerservice"
+	gkev1 "cloud.google.com/go/container/apiv1/containerpb"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/containerservice/armcontainerservice/v7"
 	awseks "github.com/aws/aws-sdk-go-v2/service/eks"
 	eks "github.com/aws/aws-sdk-go-v2/service/eks/types"
 	"github.com/digitalocean/doctl/do"
@@ -36,7 +38,6 @@ import (
 	managementClient "github.com/rancher/rancher/pkg/client/generated/management/v3"
 	"github.com/scaleway/scaleway-sdk-go/scw"
 	"github.com/sirupsen/logrus"
-	gkev1 "google.golang.org/api/container/v1"
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -91,7 +92,7 @@ type EKSStore struct {
 type GKEStore struct {
 	Logger          *logrus.Entry
 	KubeconfigStore types.KubeconfigStore
-	GkeClient       *gkev1.Service
+	GkeClient       *container.ClusterManagerClient
 	Config          *types.StoreConfigGKE
 	// DiscoveredClusters maps the kubeconfig path (gke--project-name--clusterName) -> cluster
 	// This is a cache for the clusters discovered during the initial search for kubeconfig paths
