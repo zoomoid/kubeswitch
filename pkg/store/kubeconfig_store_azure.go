@@ -144,7 +144,7 @@ func (s *AzureStore) StartSearch(channel chan storetypes.SearchResult) {
 
 func handleAzureError(channel chan storetypes.SearchResult, err error) {
 	var respErr *azcore.ResponseError
-	if errors.As(err, respErr) {
+	if err != nil && errors.As(err, &respErr) {
 		switch respErr.StatusCode {
 		case http.StatusForbidden, http.StatusUnauthorized:
 			// TODO: if 401 is returned, execute `az cli` to re-authenticate
