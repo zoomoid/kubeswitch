@@ -16,11 +16,15 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/cloud"
 	"github.com/disiqueira/gotree"
 	"github.com/sirupsen/logrus"
 	"gopkg.in/yaml.v3"
@@ -28,7 +32,7 @@ import (
 	apiv1 "k8s.io/client-go/tools/clientcmd/api/v1"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
-	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/containerservice/armcontainerservice"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/containerservice/armcontainerservice/v7"
 	storetypes "github.com/danielfoehrkn/kubeswitch/pkg/store/types"
 	"github.com/danielfoehrkn/kubeswitch/types"
 )
@@ -68,22 +72,24 @@ func (s *AzureStore) InitializeAzureStore() error {
 		return fmt.Errorf("obtaining Azure credentials failed: %v", err)
 	}
 
-	// TODO: upgrading to version github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/containerservice/armcontainerservice v0.1.0
-	// var options *arm.ClientOptions
-	// if s.Config.Endpoint != nil {
-	// 	options = &arm.ClientOptions{
-	// 		Host: arm.Endpoint(*s.Config.Endpoint),
-	// 	}
-	// }
-	// s.AksClient = armcontainerservice.NewManagedClustersClient(*s.Config.SubscriptionID, cred, options)
-
-	endpoint := "https://management.azure.com/"
+	var options *arm.ClientOptions
 	if s.Config.Endpoint != nil {
-		endpoint = *s.Config.Endpoint
+		options = &arm.ClientOptions{
+			ClientOptions: azcore.ClientOptions{
+				Cloud: cloud.Configuration{
+					ActiveDirectoryAuthorityHost: *s.Config.Endpoint,
+					Services:                     map[cloud.ServiceName]cloud.ServiceConfiguration{},
+				},
+			},
+		}
 	}
 
-	con := arm.NewConnection(endpoint, cred, nil)
-	s.AksClient = armcontainerservice.NewManagedClustersClient(con, *s.Config.SubscriptionID)
+	clientFactory, err := armcontainerservice.NewClientFactory(*s.Config.SubscriptionID, cred, options)
+	if err != nil {
+		return err
+	}
+
+	s.AksClient = clientFactory.NewManagedClustersClient()
 
 	s.Logger.Debugf("Authenticated to subscription %s", *s.Config.SubscriptionID)
 	return nil
@@ -107,20 +113,15 @@ func (s *AzureStore) StartSearch(channel chan storetypes.SearchResult) {
 	if len(s.Config.ResourceGroups) > 0 {
 		// TODO: optimize using goroutines to hide I/O latency
 		for _, resourceGroup := range s.Config.ResourceGroups {
-			pager := s.AksClient.ListByResourceGroup(resourceGroup, nil)
-			if pager.Err() != nil {
-				handleAzureError(channel, pager.Err())
-				return
-			}
-
-			for pager.NextPage(ctx) {
+			pager := s.AksClient.NewListByResourceGroupPager(resourceGroup, nil)
+			for pager.More() {
+				page, err := pager.NextPage(ctx)
+				if err != nil {
+					handleAzureError(channel, err)
+					return
+				}
 				s.Logger.Debugf("next page found for resource group %q", resourceGroup)
-				s.returnSearchResultsForClusters(channel, pager.PageResponse().ManagedClusterListResult.Value)
-			}
-
-			if pager.Err() != nil {
-				handleAzureError(channel, pager.Err())
-				return
+				s.returnSearchResultsForClusters(channel, page.ManagedClusterListResult.Value)
 			}
 		}
 
@@ -128,23 +129,27 @@ func (s *AzureStore) StartSearch(channel chan storetypes.SearchResult) {
 		return
 	}
 
-	pager := s.AksClient.List(nil)
-	if pager.Err() != nil {
-		handleAzureError(channel, pager.Err())
-		return
-	}
-
-	for pager.NextPage(ctx) {
+	pager := s.AksClient.NewListPager(nil)
+	for pager.More() {
+		page, err := pager.NextPage(ctx)
+		if err != nil {
+			handleAzureError(channel, err)
+			return
+		}
 		s.Logger.Debugf("next page found")
-		s.returnSearchResultsForClusters(channel, pager.PageResponse().ManagedClusterListResult.Value)
+		s.returnSearchResultsForClusters(channel, page.ManagedClusterListResult.Value)
 	}
 	s.Logger.Debugf("Search done for AKS")
 }
 
 func handleAzureError(channel chan storetypes.SearchResult, err error) {
-	if err, ok := err.(armcontainerservice.CloudError); ok && err.InnerError != nil {
-		// TODO: if 401 is returned, execute `az cli` to re-authenticate
-		// similar to gcp
+	var respErr *azcore.ResponseError
+	if errors.As(err, respErr) {
+		switch respErr.StatusCode {
+		case http.StatusForbidden, http.StatusUnauthorized:
+			// TODO: if 401 is returned, execute `az cli` to re-authenticate
+			// similar to gcp
+		}
 		channel <- storetypes.SearchResult{
 			Error: fmt.Errorf("AKS returned an error listing AKS clusters: %w", err),
 		}
@@ -166,8 +171,8 @@ func (s *AzureStore) returnSearchResultsForClusters(channel chan storetypes.Sear
 			continue
 		}
 
-		if cluster.Resource.Name == nil {
-			s.Logger.Debugf("Resource name for cluster %q not set", *cluster.Resource.Name)
+		if cluster.Name == nil {
+			s.Logger.Debugf("Resource name for cluster %q not set", *cluster.Name)
 			continue
 		}
 
@@ -181,7 +186,7 @@ func (s *AzureStore) returnSearchResultsForClusters(channel chan storetypes.Sear
 		//  - /subscriptions/<subscription-id>/resourcegroups/kubeswitch/providers/Microsoft.ContainerService/managedClusters/kubeswitch_test
 		split := strings.Split(*cluster.ID, "/")
 		if len(split) <= 4 {
-			s.Logger.Debugf("Unable to obtain resource group for cluster %q from cluster ID  %q", *cluster.Resource.Name, *cluster.ID)
+			s.Logger.Debugf("Unable to obtain resource group for cluster %q from cluster ID  %q", *cluster.Name, *cluster.ID)
 			continue
 		}
 
