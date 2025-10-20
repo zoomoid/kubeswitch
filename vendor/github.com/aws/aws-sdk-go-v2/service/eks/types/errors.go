@@ -7,11 +7,12 @@ import (
 	smithy "github.com/aws/smithy-go"
 )
 
-// You don't have permissions to perform the requested operation. The user or role
-// that is making the request must have at least one IAM permissions policy
-// attached that grants the required permissions. For more information, see Access
-// Management (https://docs.aws.amazon.com/IAM/latest/UserGuide/access.html) in the
-// IAM User Guide.
+// You don't have permissions to perform the requested operation. The [IAM principal] making the
+// request must have at least one IAM permissions policy attached that grants the
+// required permissions. For more information, see [Access management]in the IAM User Guide.
+//
+// [Access management]: https://docs.aws.amazon.com/IAM/latest/UserGuide/access.html
+// [IAM principal]: https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_terms-and-concepts.html
 type AccessDeniedException struct {
 	Message *string
 
@@ -65,16 +66,19 @@ func (e *BadRequestException) ErrorCode() string {
 func (e *BadRequestException) ErrorFault() smithy.ErrorFault { return smithy.FaultClient }
 
 // These errors are usually caused by a client action. Actions can include using
-// an action or resource on behalf of a user that doesn't have permissions to use
-// the action or resource or specifying an identifier that is not valid.
+// an action or resource on behalf of an [IAM principal]that doesn't have permissions to use the
+// action or resource or specifying an identifier that is not valid.
+//
+// [IAM principal]: https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_terms-and-concepts.html
 type ClientException struct {
 	Message *string
 
 	ErrorCodeOverride *string
 
-	ClusterName   *string
-	NodegroupName *string
-	AddonName     *string
+	ClusterName    *string
+	NodegroupName  *string
+	AddonName      *string
+	SubscriptionId *string
 
 	noSmithyDocumentSerde
 }
@@ -107,6 +111,7 @@ type InvalidParameterException struct {
 	NodegroupName      *string
 	FargateProfileName *string
 	AddonName          *string
+	SubscriptionId     *string
 
 	noSmithyDocumentSerde
 }
@@ -135,9 +140,10 @@ type InvalidRequestException struct {
 
 	ErrorCodeOverride *string
 
-	ClusterName   *string
-	NodegroupName *string
-	AddonName     *string
+	ClusterName    *string
+	NodegroupName  *string
+	AddonName      *string
+	SubscriptionId *string
 
 	noSmithyDocumentSerde
 }
@@ -158,6 +164,39 @@ func (e *InvalidRequestException) ErrorCode() string {
 	return *e.ErrorCodeOverride
 }
 func (e *InvalidRequestException) ErrorFault() smithy.ErrorFault { return smithy.FaultClient }
+
+// Amazon EKS detected upgrade readiness issues. Call the [ListInsights]ListInsights API to view
+// detected upgrade blocking issues. Pass the [force]force flag when updating to override
+// upgrade readiness errors.
+//
+// [ListInsights]: https://docs.aws.amazon.com/eks/latest/APIReference/API_ListInsights.html
+// [force]: https://docs.aws.amazon.com/eks/latest/APIReference/API_UpdateClusterVersion.html#API_UpdateClusterVersion_RequestBody
+type InvalidStateException struct {
+	Message *string
+
+	ErrorCodeOverride *string
+
+	ClusterName *string
+
+	noSmithyDocumentSerde
+}
+
+func (e *InvalidStateException) Error() string {
+	return fmt.Sprintf("%s: %s", e.ErrorCode(), e.ErrorMessage())
+}
+func (e *InvalidStateException) ErrorMessage() string {
+	if e.Message == nil {
+		return ""
+	}
+	return *e.Message
+}
+func (e *InvalidStateException) ErrorCode() string {
+	if e == nil || e.ErrorCodeOverride == nil {
+		return "InvalidStateException"
+	}
+	return *e.ErrorCodeOverride
+}
+func (e *InvalidStateException) ErrorFault() smithy.ErrorFault { return smithy.FaultClient }
 
 // A service resource associated with the request could not be found. Clients
 // should not retry such requests.
@@ -222,8 +261,9 @@ type ResourceLimitExceededException struct {
 
 	ErrorCodeOverride *string
 
-	ClusterName   *string
-	NodegroupName *string
+	ClusterName    *string
+	NodegroupName  *string
+	SubscriptionId *string
 
 	noSmithyDocumentSerde
 }
@@ -247,7 +287,8 @@ func (e *ResourceLimitExceededException) ErrorFault() smithy.ErrorFault { return
 
 // The specified resource could not be found. You can view your available clusters
 // with ListClusters . You can view your available managed node groups with
-// ListNodegroups . Amazon EKS clusters and node groups are Region-specific.
+// ListNodegroups . Amazon EKS clusters and node groups are Amazon Web Services
+// Region specific.
 type ResourceNotFoundException struct {
 	Message *string
 
@@ -257,6 +298,7 @@ type ResourceNotFoundException struct {
 	NodegroupName      *string
 	FargateProfileName *string
 	AddonName          *string
+	SubscriptionId     *string
 
 	noSmithyDocumentSerde
 }
@@ -311,9 +353,10 @@ type ServerException struct {
 
 	ErrorCodeOverride *string
 
-	ClusterName   *string
-	NodegroupName *string
-	AddonName     *string
+	ClusterName    *string
+	NodegroupName  *string
+	AddonName      *string
+	SubscriptionId *string
 
 	noSmithyDocumentSerde
 }
@@ -360,6 +403,35 @@ func (e *ServiceUnavailableException) ErrorCode() string {
 	return *e.ErrorCodeOverride
 }
 func (e *ServiceUnavailableException) ErrorFault() smithy.ErrorFault { return smithy.FaultServer }
+
+// The request or operation couldn't be performed because a service is throttling
+// requests.
+type ThrottlingException struct {
+	Message *string
+
+	ErrorCodeOverride *string
+
+	ClusterName *string
+
+	noSmithyDocumentSerde
+}
+
+func (e *ThrottlingException) Error() string {
+	return fmt.Sprintf("%s: %s", e.ErrorCode(), e.ErrorMessage())
+}
+func (e *ThrottlingException) ErrorMessage() string {
+	if e.Message == nil {
+		return ""
+	}
+	return *e.Message
+}
+func (e *ThrottlingException) ErrorCode() string {
+	if e == nil || e.ErrorCodeOverride == nil {
+		return "ThrottlingException"
+	}
+	return *e.ErrorCodeOverride
+}
+func (e *ThrottlingException) ErrorFault() smithy.ErrorFault { return smithy.FaultClient }
 
 // At least one of your specified cluster subnets is in an Availability Zone that
 // does not support Amazon EKS. The exception output specifies the supported

@@ -696,7 +696,7 @@ type DBAASKafkaTopicAclEntry struct {
 }
 
 type DBAASMigrationStatusDetails struct {
-	// Migrated db name (PG) or number (Redis)
+	// Migrated db name (PG) or number (Valkey)
 	Dbname string `json:"dbname,omitempty"`
 	// Error message in case that migration has failed
 	Error string `json:"error,omitempty"`
@@ -710,9 +710,6 @@ type DBAASMigrationStatus struct {
 	Details []DBAASMigrationStatusDetails `json:"details,omitempty"`
 	// Error message in case that migration has failed
 	Error string `json:"error,omitempty"`
-	// Redis only: how many seconds since last I/O with redis master
-	MasterLastIoSecondsAgo int64                `json:"master-last-io-seconds-ago,omitempty"`
-	MasterLinkStatus       EnumMasterLinkStatus `json:"master-link-status,omitempty"`
 	// Migration method. Empty in case of multiple methods or error
 	Method string `json:"method,omitempty"`
 	// Migration status
@@ -941,6 +938,12 @@ type DBAASServiceGrafanaConnectionInfo struct {
 	Username string `json:"username,omitempty"`
 }
 
+// Prometheus integration URI
+type DBAASServiceGrafanaPrometheusURI struct {
+	Host string `json:"host,omitempty"`
+	Port int64  `json:"port,omitempty" validate:"omitempty,gte=0,lte=65535"`
+}
+
 type DBAASServiceGrafanaUsers struct {
 	Password string `json:"password,omitempty"`
 	Type     string `json:"type,omitempty"`
@@ -980,8 +983,10 @@ type DBAASServiceGrafana struct {
 	// Service notifications
 	Notifications []DBAASServiceNotification `json:"notifications,omitempty"`
 	// Subscription plan
-	Plan  string           `json:"plan" validate:"required"`
-	State EnumServiceState `json:"state,omitempty"`
+	Plan string `json:"plan" validate:"required"`
+	// Prometheus integration URI
+	PrometheusURI *DBAASServiceGrafanaPrometheusURI `json:"prometheus-uri" validate:"required"`
+	State         EnumServiceState                  `json:"state,omitempty"`
 	// Service is protected against termination and powering off
 	TerminationProtection *bool                `json:"termination-protection,omitempty"`
 	Type                  DBAASServiceTypeName `json:"type" validate:"required,gte=0,lte=64"`
@@ -1029,6 +1034,12 @@ type DBAASServiceKafkaConnectionInfo struct {
 	RestURI     string   `json:"rest-uri,omitempty"`
 }
 
+// Prometheus integration URI
+type DBAASServiceKafkaPrometheusURI struct {
+	Host string `json:"host,omitempty"`
+	Port int64  `json:"port,omitempty" validate:"omitempty,gte=0,lte=65535"`
+}
+
 type DBAASServiceKafkaUsers struct {
 	AccessCert       string    `json:"access-cert,omitempty"`
 	AccessCertExpiry time.Time `json:"access-cert-expiry,omitempty"`
@@ -1058,13 +1069,13 @@ type DBAASServiceKafka struct {
 	// Whether Kafka Connect is enabled
 	KafkaConnectEnabled *bool `json:"kafka-connect-enabled,omitempty"`
 	// Kafka Connect configuration values
-	KafkaConnectSettings JSONSchemaKafkaConnect `json:"kafka-connect-settings,omitempty"`
+	KafkaConnectSettings *JSONSchemaKafkaConnect `json:"kafka-connect-settings,omitempty"`
 	// Whether Kafka REST is enabled
 	KafkaRestEnabled *bool `json:"kafka-rest-enabled,omitempty"`
 	// Kafka REST configuration
-	KafkaRestSettings JSONSchemaKafkaRest `json:"kafka-rest-settings,omitempty"`
+	KafkaRestSettings *JSONSchemaKafkaRest `json:"kafka-rest-settings,omitempty"`
 	// Kafka broker configuration values
-	KafkaSettings JSONSchemaKafka `json:"kafka-settings,omitempty"`
+	KafkaSettings *JSONSchemaKafka `json:"kafka-settings,omitempty"`
 	// Automatic maintenance settings
 	Maintenance *DBAASServiceMaintenance `json:"maintenance,omitempty"`
 	Name        DBAASServiceName         `json:"name" validate:"required,gte=0,lte=63"`
@@ -1080,11 +1091,13 @@ type DBAASServiceKafka struct {
 	Notifications []DBAASServiceNotification `json:"notifications,omitempty"`
 	// Subscription plan
 	Plan string `json:"plan" validate:"required"`
+	// Prometheus integration URI
+	PrometheusURI *DBAASServiceKafkaPrometheusURI `json:"prometheus-uri" validate:"required"`
 	// Whether Schema-Registry is enabled
 	SchemaRegistryEnabled *bool `json:"schema-registry-enabled,omitempty"`
 	// Schema Registry configuration
-	SchemaRegistrySettings JSONSchemaSchemaRegistry `json:"schema-registry-settings,omitempty"`
-	State                  EnumServiceState         `json:"state,omitempty"`
+	SchemaRegistrySettings *JSONSchemaSchemaRegistry `json:"schema-registry-settings,omitempty"`
+	State                  EnumServiceState          `json:"state,omitempty"`
 	// Service is protected against termination and powering off
 	TerminationProtection *bool                `json:"termination-protection,omitempty"`
 	Type                  DBAASServiceTypeName `json:"type" validate:"required,gte=0,lte=64"`
@@ -1164,6 +1177,12 @@ type DBAASServiceMysqlConnectionInfo struct {
 	URI     []string            `json:"uri,omitempty"`
 }
 
+// Prometheus integration URI
+type DBAASServiceMysqlPrometheusURI struct {
+	Host string `json:"host,omitempty"`
+	Port int64  `json:"port,omitempty" validate:"omitempty,gte=0,lte=65535"`
+}
+
 type DBAASServiceMysqlUsers struct {
 	Authentication string `json:"authentication,omitempty"`
 	Password       string `json:"password,omitempty"`
@@ -1193,7 +1212,7 @@ type DBAASServiceMysql struct {
 	// Automatic maintenance settings
 	Maintenance *DBAASServiceMaintenance `json:"maintenance,omitempty"`
 	// mysql.conf configuration values
-	MysqlSettings JSONSchemaMysql  `json:"mysql-settings,omitempty"`
+	MysqlSettings *JSONSchemaMysql `json:"mysql-settings,omitempty"`
 	Name          DBAASServiceName `json:"name" validate:"required,gte=0,lte=63"`
 	// Number of service nodes in the active plan
 	NodeCount int64 `json:"node-count,omitempty" validate:"omitempty,gte=0"`
@@ -1206,8 +1225,10 @@ type DBAASServiceMysql struct {
 	// Service notifications
 	Notifications []DBAASServiceNotification `json:"notifications,omitempty"`
 	// Subscription plan
-	Plan  string           `json:"plan" validate:"required"`
-	State EnumServiceState `json:"state,omitempty"`
+	Plan string `json:"plan" validate:"required"`
+	// Prometheus integration URI
+	PrometheusURI *DBAASServiceMysqlPrometheusURI `json:"prometheus-uri" validate:"required"`
+	State         EnumServiceState                `json:"state,omitempty"`
 	// Service is protected against termination and powering off
 	TerminationProtection *bool                `json:"termination-protection,omitempty"`
 	Type                  DBAASServiceTypeName `json:"type" validate:"required,gte=0,lte=64"`
@@ -1281,7 +1302,7 @@ const (
 
 type DBAASServiceOpensearchIndexPatterns struct {
 	// Maximum number of indexes to keep
-	MaxIndexCount int64 `json:"max-index-count,omitempty" validate:"omitempty,gte=0"`
+	MaxIndexCount *int64 `json:"max-index-count,omitempty" validate:"omitempty,gte=0"`
 	// fnmatch pattern
 	Pattern string `json:"pattern,omitempty" validate:"omitempty,lte=1024"`
 	// Deletion sorting algorithm
@@ -1306,6 +1327,12 @@ type DBAASServiceOpensearchOpensearchDashboards struct {
 	MaxOldSpaceSize int64 `json:"max-old-space-size,omitempty" validate:"omitempty,gte=64,lte=1024"`
 	// Timeout in milliseconds for requests made by OpenSearch Dashboards towards OpenSearch (default: 30000)
 	OpensearchRequestTimeout int64 `json:"opensearch-request-timeout,omitempty" validate:"omitempty,gte=5000,lte=120000"`
+}
+
+// Prometheus integration URI
+type DBAASServiceOpensearchPrometheusURI struct {
+	Host string `json:"host,omitempty"`
+	Port int64  `json:"port,omitempty" validate:"omitempty,gte=0,lte=65535"`
 }
 
 type DBAASServiceOpensearchUsers struct {
@@ -1340,7 +1367,7 @@ type DBAASServiceOpensearch struct {
 	// Automatic maintenance settings
 	Maintenance *DBAASServiceMaintenance `json:"maintenance,omitempty"`
 	// Maximum number of indexes to keep before deleting the oldest one
-	MaxIndexCount int64            `json:"max-index-count,omitempty" validate:"omitempty,gte=0"`
+	MaxIndexCount *int64           `json:"max-index-count,omitempty" validate:"omitempty,gte=0"`
 	Name          DBAASServiceName `json:"name" validate:"required,gte=0,lte=63"`
 	// Number of service nodes in the active plan
 	NodeCount int64 `json:"node-count,omitempty" validate:"omitempty,gte=0"`
@@ -1355,10 +1382,12 @@ type DBAASServiceOpensearch struct {
 	// OpenSearch Dashboards settings
 	OpensearchDashboards *DBAASServiceOpensearchOpensearchDashboards `json:"opensearch-dashboards,omitempty"`
 	// OpenSearch settings
-	OpensearchSettings JSONSchemaOpensearch `json:"opensearch-settings,omitempty"`
+	OpensearchSettings *JSONSchemaOpensearch `json:"opensearch-settings,omitempty"`
 	// Subscription plan
-	Plan  string           `json:"plan" validate:"required"`
-	State EnumServiceState `json:"state,omitempty"`
+	Plan string `json:"plan" validate:"required"`
+	// Prometheus integration URI
+	PrometheusURI *DBAASServiceOpensearchPrometheusURI `json:"prometheus-uri" validate:"required"`
+	State         EnumServiceState                     `json:"state,omitempty"`
 	// Service is protected against termination and powering off
 	TerminationProtection *bool                `json:"termination-protection,omitempty"`
 	Type                  DBAASServiceTypeName `json:"type" validate:"required,gte=0,lte=64"`
@@ -1413,6 +1442,12 @@ type DBAASServicePGConnectionPools struct {
 	Username      DBAASPGPoolUsername `json:"username" validate:"required,gte=1,lte=64"`
 }
 
+// Prometheus integration URI
+type DBAASServicePGPrometheusURI struct {
+	Host string `json:"host,omitempty"`
+	Port int64  `json:"port,omitempty" validate:"omitempty,gte=0,lte=65535"`
+}
+
 // List of service users
 type DBAASServicePGUsers struct {
 	AllowReplication *bool `json:"allow-replication,omitempty"`
@@ -1461,13 +1496,15 @@ type DBAASServicePG struct {
 	// Service notifications
 	Notifications []DBAASServiceNotification `json:"notifications,omitempty"`
 	// postgresql.conf configuration values
-	PGSettings JSONSchemaPG `json:"pg-settings,omitempty"`
+	PGSettings *JSONSchemaPG `json:"pg-settings,omitempty"`
 	// System-wide settings for pgbouncer.
 	PgbouncerSettings *JSONSchemaPgbouncer `json:"pgbouncer-settings,omitempty"`
 	// System-wide settings for pglookout.
 	PglookoutSettings *JSONSchemaPglookout `json:"pglookout-settings,omitempty"`
 	// Subscription plan
 	Plan string `json:"plan" validate:"required"`
+	// Prometheus integration URI
+	PrometheusURI *DBAASServicePGPrometheusURI `json:"prometheus-uri" validate:"required"`
 	// Percentage of total RAM that the database server uses for shared memory buffers. Valid range is 20-60 (float), which corresponds to 20% - 60%. This setting adjusts the shared_buffers configuration value.
 	SharedBuffersPercentage int64                        `json:"shared-buffers-percentage,omitempty" validate:"omitempty,gte=20,lte=60"`
 	State                   EnumServiceState             `json:"state,omitempty"`
@@ -1493,7 +1530,7 @@ type DBAASServicePG struct {
 	Zone string `json:"zone,omitempty"`
 }
 
-type DBAASServiceRedisComponents struct {
+type DBAASServiceThanosComponents struct {
 	// Service component name
 	Component string `json:"component" validate:"required"`
 	// DNS name for connecting to the service component
@@ -1508,42 +1545,33 @@ type DBAASServiceRedisComponents struct {
 	Usage EnumComponentUsage `json:"usage" validate:"required"`
 }
 
-// Redis connection information properties
-type DBAASServiceRedisConnectionInfo struct {
-	Password string   `json:"password,omitempty"`
-	Slave    []string `json:"slave,omitempty"`
-	URI      []string `json:"uri,omitempty"`
+// Thanos connection information properties
+type DBAASServiceThanosConnectionInfo struct {
+	QueryFrontendURI       string `json:"query-frontend-uri,omitempty"`
+	QueryURI               string `json:"query-uri,omitempty"`
+	ReceiverRemoteWriteURI string `json:"receiver-remote-write-uri,omitempty"`
+	RulerURI               string `json:"ruler-uri,omitempty"`
 }
 
-type DBAASServiceRedisUsersAccessControl struct {
-	Categories []string `json:"categories,omitempty"`
-	Channels   []string `json:"channels,omitempty"`
-	Commands   []string `json:"commands,omitempty"`
-	Keys       []string `json:"keys,omitempty"`
+// Prometheus integration URI
+type DBAASServiceThanosPrometheusURI struct {
+	Host string `json:"host,omitempty"`
+	Port int64  `json:"port,omitempty" validate:"omitempty,gte=0,lte=65535"`
 }
 
-type DBAASServiceRedisUsers struct {
-	AccessControl *DBAASServiceRedisUsersAccessControl `json:"access-control,omitempty"`
-	Password      string                               `json:"password,omitempty"`
-	Type          string                               `json:"type,omitempty"`
-	Username      string                               `json:"username,omitempty"`
-}
-
-type DBAASServiceRedis struct {
+type DBAASServiceThanos struct {
 	// List of backups for the service
 	Backups []DBAASServiceBackup `json:"backups,omitempty"`
 	// Service component information objects
-	Components []DBAASServiceRedisComponents `json:"components,omitempty"`
-	// Redis connection information properties
-	ConnectionInfo *DBAASServiceRedisConnectionInfo `json:"connection-info,omitempty"`
+	Components []DBAASServiceThanosComponents `json:"components,omitempty"`
+	// Thanos connection information properties
+	ConnectionInfo *DBAASServiceThanosConnectionInfo `json:"connection-info,omitempty"`
 	// Service creation timestamp (ISO 8601)
 	CreatedAT time.Time `json:"created-at,omitempty"`
 	// TODO UNIT disk space for data storage
 	DiskSize int64 `json:"disk-size,omitempty" validate:"omitempty,gte=0"`
 	// Service integrations
 	Integrations []DBAASIntegration `json:"integrations,omitempty"`
-	// Allowed CIDR address blocks for incoming connections
-	IPFilter []string `json:"ip-filter,omitempty"`
 	// Automatic maintenance settings
 	Maintenance *DBAASServiceMaintenance `json:"maintenance,omitempty"`
 	Name        DBAASServiceName         `json:"name" validate:"required,gte=0,lte=63"`
@@ -1559,22 +1587,20 @@ type DBAASServiceRedis struct {
 	Notifications []DBAASServiceNotification `json:"notifications,omitempty"`
 	// Subscription plan
 	Plan string `json:"plan" validate:"required"`
-	// Redis settings
-	RedisSettings *JSONSchemaRedis `json:"redis-settings,omitempty"`
-	State         EnumServiceState `json:"state,omitempty"`
+	// Prometheus integration URI
+	PrometheusURI *DBAASServiceThanosPrometheusURI `json:"prometheus-uri" validate:"required"`
+	State         EnumServiceState                 `json:"state,omitempty"`
 	// Service is protected against termination and powering off
-	TerminationProtection *bool                `json:"termination-protection,omitempty"`
-	Type                  DBAASServiceTypeName `json:"type" validate:"required,gte=0,lte=64"`
+	TerminationProtection *bool `json:"termination-protection,omitempty"`
+	// Thanos settings
+	ThanosSettings *JSONSchemaThanos    `json:"thanos-settings,omitempty"`
+	Type           DBAASServiceTypeName `json:"type" validate:"required,gte=0,lte=64"`
 	// Service last update timestamp (ISO 8601)
 	UpdatedAT time.Time `json:"updated-at,omitempty"`
 	// URI for connecting to the service (may be absent)
 	URI string `json:"uri,omitempty"`
 	// service_uri parameterized into key-value pairs
 	URIParams map[string]any `json:"uri-params,omitempty"`
-	// List of service users
-	Users []DBAASServiceRedisUsers `json:"users,omitempty"`
-	// Redis version
-	Version string `json:"version,omitempty"`
 	// The zone where the service is running
 	Zone string `json:"zone,omitempty"`
 }
@@ -1604,6 +1630,100 @@ type DBAASServiceUpdate struct {
 	StartAfter time.Time `json:"start-after,omitempty"`
 	// The time when the update will be automatically applied
 	StartAT time.Time `json:"start-at,omitempty"`
+}
+
+type DBAASServiceValkeyComponents struct {
+	// Service component name
+	Component string `json:"component" validate:"required"`
+	// DNS name for connecting to the service component
+	Host string `json:"host" validate:"required"`
+	// Port number for connecting to the service component
+	Port  int64              `json:"port" validate:"required,gte=0,lte=65535"`
+	Route EnumComponentRoute `json:"route" validate:"required"`
+	// Whether the endpoint is encrypted or accepts plaintext.
+	// By default endpoints are always encrypted and
+	// this property is only included for service components that may disable encryption.
+	SSL   *bool              `json:"ssl,omitempty"`
+	Usage EnumComponentUsage `json:"usage" validate:"required"`
+}
+
+// Valkey connection information properties
+type DBAASServiceValkeyConnectionInfo struct {
+	Password string   `json:"password,omitempty"`
+	Slave    []string `json:"slave,omitempty"`
+	URI      []string `json:"uri,omitempty"`
+}
+
+// Prometheus integration URI
+type DBAASServiceValkeyPrometheusURI struct {
+	Host string `json:"host,omitempty"`
+	Port int64  `json:"port,omitempty" validate:"omitempty,gte=0,lte=65535"`
+}
+
+type DBAASServiceValkeyUsersAccessControl struct {
+	Categories []string `json:"categories,omitempty"`
+	Channels   []string `json:"channels,omitempty"`
+	Commands   []string `json:"commands,omitempty"`
+	Keys       []string `json:"keys,omitempty"`
+}
+
+type DBAASServiceValkeyUsers struct {
+	AccessControl *DBAASServiceValkeyUsersAccessControl `json:"access-control,omitempty"`
+	Password      string                                `json:"password,omitempty"`
+	Type          string                                `json:"type,omitempty"`
+	Username      string                                `json:"username,omitempty"`
+}
+
+type DBAASServiceValkey struct {
+	// List of backups for the service
+	Backups []DBAASServiceBackup `json:"backups,omitempty"`
+	// Service component information objects
+	Components []DBAASServiceValkeyComponents `json:"components,omitempty"`
+	// Valkey connection information properties
+	ConnectionInfo *DBAASServiceValkeyConnectionInfo `json:"connection-info,omitempty"`
+	// Service creation timestamp (ISO 8601)
+	CreatedAT time.Time `json:"created-at,omitempty"`
+	// TODO UNIT disk space for data storage
+	DiskSize int64 `json:"disk-size,omitempty" validate:"omitempty,gte=0"`
+	// Service integrations
+	Integrations []DBAASIntegration `json:"integrations,omitempty"`
+	// Allowed CIDR address blocks for incoming connections
+	IPFilter []string `json:"ip-filter,omitempty"`
+	// Automatic maintenance settings
+	Maintenance *DBAASServiceMaintenance `json:"maintenance,omitempty"`
+	Name        DBAASServiceName         `json:"name" validate:"required,gte=0,lte=63"`
+	// Number of service nodes in the active plan
+	NodeCount int64 `json:"node-count,omitempty" validate:"omitempty,gte=0"`
+	// Number of CPUs for each node
+	NodeCPUCount int64 `json:"node-cpu-count,omitempty" validate:"omitempty,gte=0"`
+	// TODO UNIT of memory for each node
+	NodeMemory int64 `json:"node-memory,omitempty" validate:"omitempty,gte=0"`
+	// State of individual service nodes
+	NodeStates []DBAASNodeState `json:"node-states,omitempty"`
+	// Service notifications
+	Notifications []DBAASServiceNotification `json:"notifications,omitempty"`
+	// Subscription plan
+	Plan string `json:"plan" validate:"required"`
+	// Prometheus integration URI
+	PrometheusURI *DBAASServiceValkeyPrometheusURI `json:"prometheus-uri" validate:"required"`
+	State         EnumServiceState                 `json:"state,omitempty"`
+	// Service is protected against termination and powering off
+	TerminationProtection *bool                `json:"termination-protection,omitempty"`
+	Type                  DBAASServiceTypeName `json:"type" validate:"required,gte=0,lte=64"`
+	// Service last update timestamp (ISO 8601)
+	UpdatedAT time.Time `json:"updated-at,omitempty"`
+	// URI for connecting to the service (may be absent)
+	URI string `json:"uri,omitempty"`
+	// service_uri parameterized into key-value pairs
+	URIParams map[string]any `json:"uri-params,omitempty"`
+	// List of service users
+	Users []DBAASServiceValkeyUsers `json:"users,omitempty"`
+	// Valkey settings
+	ValkeySettings *JSONSchemaValkey `json:"valkey-settings,omitempty"`
+	// Valkey version
+	Version string `json:"version,omitempty"`
+	// The zone where the service is running
+	Zone string `json:"zone,omitempty"`
 }
 
 type DBAASTaskResultCodes struct {
@@ -1675,15 +1795,15 @@ type DBAASUserPostgresSecrets struct {
 	Username string `json:"username,omitempty"`
 }
 
-// Redis User secrets
-type DBAASUserRedisSecrets struct {
-	// Redis password
+type DBAASUserUsername string
+
+// Valkey User secrets
+type DBAASUserValkeySecrets struct {
+	// Valkey password
 	Password string `json:"password,omitempty"`
-	// Redis username
+	// Valkey username
 	Username string `json:"username,omitempty"`
 }
-
-type DBAASUserUsername string
 
 type DeployTargetType string
 
@@ -2103,6 +2223,8 @@ type Instance struct {
 	// Instance public IPv4 address
 	PublicIP           net.IP             `json:"public-ip,omitempty"`
 	PublicIPAssignment PublicIPAssignment `json:"public-ip-assignment,omitempty"`
+	// Indicates if the instance has secure boot enabled
+	SecurebootEnabled *bool `json:"secureboot-enabled,omitempty"`
 	// Instance Security Groups
 	SecurityGroups []SecurityGroup `json:"security-groups,omitempty"`
 	// Instance Snapshots
@@ -2114,6 +2236,8 @@ type Instance struct {
 	State   InstanceState `json:"state,omitempty"`
 	// Instance template
 	Template *Template `json:"template,omitempty"`
+	// Indicates if the instance has tpm enabled
+	TpmEnabled *bool `json:"tpm-enabled,omitempty"`
 	// Instance Cloud-init user-data (base64 encoded)
 	UserData string `json:"user-data,omitempty" validate:"omitempty,gte=1"`
 }
@@ -2208,6 +2332,7 @@ type InstanceTypeFamily string
 
 const (
 	InstanceTypeFamilyGpu3      InstanceTypeFamily = "gpu3"
+	InstanceTypeFamilyGpua30    InstanceTypeFamily = "gpua30"
 	InstanceTypeFamilyGpu3080ti InstanceTypeFamily = "gpu3080ti"
 	InstanceTypeFamilyGpu2      InstanceTypeFamily = "gpu2"
 	InstanceTypeFamilyGpu       InstanceTypeFamily = "gpu"
@@ -2271,6 +2396,98 @@ const (
 	JSONSchemaGrafanaAlertingNodataORNullvaluesOk        JSONSchemaGrafanaAlertingNodataORNullvalues = "ok"
 )
 
+// Azure AD OAuth integration
+type JSONSchemaGrafanaAuthAzuread struct {
+	// Automatically sign-up users on successful sign-in
+	AllowSignUP *bool `json:"allow_sign_up,omitempty"`
+	// Allowed domains
+	AllowedDomains []string `json:"allowed_domains,omitempty"`
+	// Require users to belong to one of given groups
+	AllowedGroups []string `json:"allowed_groups,omitempty"`
+	// Authorization URL
+	AuthURL string `json:"auth_url" validate:"required,lte=2048"`
+	// Client ID from provider
+	ClientID string `json:"client_id" validate:"required,lte=1024"`
+	// Client secret from provider
+	ClientSecret string `json:"client_secret" validate:"required,lte=1024"`
+	// Token URL
+	TokenURL string `json:"token_url" validate:"required,lte=2048"`
+}
+
+// Generic OAuth integration
+type JSONSchemaGrafanaAuthGenericOauth struct {
+	// Automatically sign-up users on successful sign-in
+	AllowSignUP *bool `json:"allow_sign_up,omitempty"`
+	// Allowed domains
+	AllowedDomains []string `json:"allowed_domains,omitempty"`
+	// Require user to be member of one of the listed organizations
+	AllowedOrganizations []string `json:"allowed_organizations,omitempty"`
+	// API URL
+	APIURL string `json:"api_url" validate:"required,lte=2048"`
+	// Authorization URL
+	AuthURL string `json:"auth_url" validate:"required,lte=2048"`
+	// Allow users to bypass the login screen and automatically log in
+	AutoLogin *bool `json:"auto_login,omitempty"`
+	// Client ID from provider
+	ClientID string `json:"client_id" validate:"required,lte=1024"`
+	// Client secret from provider
+	ClientSecret string `json:"client_secret" validate:"required,lte=1024"`
+	// Name of the OAuth integration
+	Name string `json:"name,omitempty" validate:"omitempty,lte=128"`
+	// OAuth scopes
+	Scopes []string `json:"scopes,omitempty"`
+	// Token URL
+	TokenURL string `json:"token_url" validate:"required,lte=2048"`
+}
+
+// Github Auth integration
+type JSONSchemaGrafanaAuthGithub struct {
+	// Automatically sign-up users on successful sign-in
+	AllowSignUP *bool `json:"allow_sign_up,omitempty"`
+	// Require users to belong to one of given organizations
+	AllowedOrganizations []string `json:"allowed_organizations,omitempty"`
+	// Allow users to bypass the login screen and automatically log in
+	AutoLogin *bool `json:"auto_login,omitempty"`
+	// Client ID from provider
+	ClientID string `json:"client_id" validate:"required,lte=1024"`
+	// Client secret from provider
+	ClientSecret string `json:"client_secret" validate:"required,lte=1024"`
+	// Stop automatically syncing user roles
+	SkipOrgRoleSync *bool `json:"skip_org_role_sync,omitempty"`
+	// Require users to belong to one of given team IDs
+	TeamIDS []int `json:"team_ids,omitempty"`
+}
+
+// GitLab Auth integration
+type JSONSchemaGrafanaAuthGitlab struct {
+	// Automatically sign-up users on successful sign-in
+	AllowSignUP *bool `json:"allow_sign_up,omitempty"`
+	// Require users to belong to one of given groups
+	AllowedGroups []string `json:"allowed_groups" validate:"required"`
+	// API URL. This only needs to be set when using self hosted GitLab
+	APIURL string `json:"api_url,omitempty" validate:"omitempty,lte=2048"`
+	// Authorization URL. This only needs to be set when using self hosted GitLab
+	AuthURL string `json:"auth_url,omitempty" validate:"omitempty,lte=2048"`
+	// Client ID from provider
+	ClientID string `json:"client_id" validate:"required,lte=1024"`
+	// Client secret from provider
+	ClientSecret string `json:"client_secret" validate:"required,lte=1024"`
+	// Token URL. This only needs to be set when using self hosted GitLab
+	TokenURL string `json:"token_url,omitempty" validate:"omitempty,lte=2048"`
+}
+
+// Google Auth integration
+type JSONSchemaGrafanaAuthGoogle struct {
+	// Automatically sign-up users on successful sign-in
+	AllowSignUP *bool `json:"allow_sign_up,omitempty"`
+	// Domains allowed to sign-in to this Grafana
+	AllowedDomains []string `json:"allowed_domains" validate:"required"`
+	// Client ID from provider
+	ClientID string `json:"client_id" validate:"required,lte=1024"`
+	// Client secret from provider
+	ClientSecret string `json:"client_secret" validate:"required,lte=1024"`
+}
+
 type JSONSchemaGrafanaCookieSamesite string
 
 const (
@@ -2278,6 +2495,54 @@ const (
 	JSONSchemaGrafanaCookieSamesiteStrict JSONSchemaGrafanaCookieSamesite = "strict"
 	JSONSchemaGrafanaCookieSamesiteNone   JSONSchemaGrafanaCookieSamesite = "none"
 )
+
+// Grafana date format specifications
+type JSONSchemaGrafanaDateFormats struct {
+	// Default time zone for user preferences. Value 'browser' uses browser local time zone.
+	DefaultTimezone string `json:"default_timezone,omitempty" validate:"omitempty,lte=64"`
+	// Moment.js style format string for cases where full date is shown
+	FullDate string `json:"full_date,omitempty" validate:"omitempty,lte=128"`
+	// Moment.js style format string used when a time requiring day accuracy is shown
+	IntervalDay string `json:"interval_day,omitempty" validate:"omitempty,lte=128"`
+	// Moment.js style format string used when a time requiring hour accuracy is shown
+	IntervalHour string `json:"interval_hour,omitempty" validate:"omitempty,lte=128"`
+	// Moment.js style format string used when a time requiring minute accuracy is shown
+	IntervalMinute string `json:"interval_minute,omitempty" validate:"omitempty,lte=128"`
+	// Moment.js style format string used when a time requiring month accuracy is shown
+	IntervalMonth string `json:"interval_month,omitempty" validate:"omitempty,lte=128"`
+	// Moment.js style format string used when a time requiring second accuracy is shown
+	IntervalSecond string `json:"interval_second,omitempty" validate:"omitempty,lte=128"`
+	// Moment.js style format string used when a time requiring year accuracy is shown
+	IntervalYear string `json:"interval_year,omitempty" validate:"omitempty,lte=128"`
+}
+
+type JSONSchemaGrafanaSMTPServerStarttlsPolicy string
+
+const (
+	JSONSchemaGrafanaSMTPServerStarttlsPolicyOpportunisticStartTLS JSONSchemaGrafanaSMTPServerStarttlsPolicy = "OpportunisticStartTLS"
+	JSONSchemaGrafanaSMTPServerStarttlsPolicyMandatoryStartTLS     JSONSchemaGrafanaSMTPServerStarttlsPolicy = "MandatoryStartTLS"
+	JSONSchemaGrafanaSMTPServerStarttlsPolicyNoStartTLS            JSONSchemaGrafanaSMTPServerStarttlsPolicy = "NoStartTLS"
+)
+
+// SMTP server settings
+type JSONSchemaGrafanaSMTPServer struct {
+	// Address used for sending emails
+	FromAddress string `json:"from_address" validate:"required,lte=319"`
+	// Name used in outgoing emails, defaults to Grafana
+	FromName *string `json:"from_name,omitempty" validate:"omitempty,lte=128"`
+	// Server hostname or IP
+	Host string `json:"host" validate:"required,lte=255"`
+	// Password for SMTP authentication
+	Password *string `json:"password,omitempty" validate:"omitempty,lte=255"`
+	// SMTP server port
+	Port int `json:"port" validate:"required,gte=1,lte=65535"`
+	// Skip verifying server certificate. Defaults to false
+	SkipVerify *bool `json:"skip_verify,omitempty"`
+	// Either OpportunisticStartTLS, MandatoryStartTLS or NoStartTLS. Default is OpportunisticStartTLS.
+	StarttlsPolicy JSONSchemaGrafanaSMTPServerStarttlsPolicy `json:"starttls_policy,omitempty"`
+	// Username for SMTP authentication
+	Username *string `json:"username,omitempty" validate:"omitempty,lte=255"`
+}
 
 type JSONSchemaGrafanaUserAutoAssignOrgRole string
 
@@ -2300,17 +2565,17 @@ type JSONSchemaGrafana struct {
 	// Allow embedding Grafana dashboards with iframe/frame/object/embed tags. Disabled by default to limit impact of clickjacking
 	AllowEmbedding *bool `json:"allow_embedding,omitempty"`
 	// Azure AD OAuth integration
-	AuthAzuread map[string]any `json:"auth_azuread,omitempty"`
+	AuthAzuread *JSONSchemaGrafanaAuthAzuread `json:"auth_azuread,omitempty"`
 	// Enable or disable basic authentication form, used by Grafana built-in login
 	AuthBasicEnabled *bool `json:"auth_basic_enabled,omitempty"`
 	// Generic OAuth integration
-	AuthGenericOauth map[string]any `json:"auth_generic_oauth,omitempty"`
+	AuthGenericOauth *JSONSchemaGrafanaAuthGenericOauth `json:"auth_generic_oauth,omitempty"`
 	// Github Auth integration
-	AuthGithub map[string]any `json:"auth_github,omitempty"`
+	AuthGithub *JSONSchemaGrafanaAuthGithub `json:"auth_github,omitempty"`
 	// GitLab Auth integration
-	AuthGitlab map[string]any `json:"auth_gitlab,omitempty"`
+	AuthGitlab *JSONSchemaGrafanaAuthGitlab `json:"auth_gitlab,omitempty"`
 	// Google Auth integration
-	AuthGoogle map[string]any `json:"auth_google,omitempty"`
+	AuthGoogle *JSONSchemaGrafanaAuthGoogle `json:"auth_google,omitempty"`
 	// Cookie SameSite attribute: 'strict' prevents sending cookie for cross-site requests, effectively disabling direct linking from other sites to Grafana. 'lax' is the default value.
 	CookieSamesite JSONSchemaGrafanaCookieSamesite `json:"cookie_samesite,omitempty"`
 	// Serve the web frontend using a custom CNAME pointing to the Aiven DNS name
@@ -2326,7 +2591,7 @@ type JSONSchemaGrafana struct {
 	// Timeout for data proxy requests in seconds
 	DataproxyTimeout int `json:"dataproxy_timeout,omitempty" validate:"omitempty,gte=15,lte=90"`
 	// Grafana date format specifications
-	DateFormats map[string]any `json:"date_formats,omitempty"`
+	DateFormats *JSONSchemaGrafanaDateFormats `json:"date_formats,omitempty"`
 	// Set to true to disable gravatar. Defaults to false (gravatar is enabled)
 	DisableGravatar *bool `json:"disable_gravatar,omitempty"`
 	// Editors can manage folders, teams and dashboards created by them
@@ -2340,7 +2605,7 @@ type JSONSchemaGrafana struct {
 	// Store logs for the service so that they are available in the HTTP API and console.
 	ServiceLog *bool `json:"service_log,omitempty"`
 	// SMTP server settings
-	SMTPServer map[string]any `json:"smtp_server,omitempty"`
+	SMTPServer *JSONSchemaGrafanaSMTPServer `json:"smtp_server,omitempty"`
 	// Enable or disable Grafana unified alerting functionality. By default this is enabled and any legacy alerts will be migrated on upgrade to Grafana 9+. To stay on legacy alerting, set unified_alerting_enabled to false and alerting_enabled to true. See https://grafana.com/docs/grafana/latest/alerting/set-up/migrating-alerts/ for more details.
 	UnifiedAlertingEnabled *bool `json:"unified_alerting_enabled,omitempty"`
 	// Auto-assign new users on signup to main organization. Defaults to false
@@ -2663,6 +2928,66 @@ type JSONSchemaMysql struct {
 	WaitTimeout int `json:"wait_timeout,omitempty" validate:"omitempty,gte=1,lte=2.147483e+06"`
 }
 
+type JSONSchemaOpensearchAuthFailureListenersInternalAuthenticationBackendLimitingAuthenticationBackend string
+
+const (
+	JSONSchemaOpensearchAuthFailureListenersInternalAuthenticationBackendLimitingAuthenticationBackendInternal JSONSchemaOpensearchAuthFailureListenersInternalAuthenticationBackendLimitingAuthenticationBackend = "internal"
+)
+
+type JSONSchemaOpensearchAuthFailureListenersInternalAuthenticationBackendLimitingType string
+
+const (
+	JSONSchemaOpensearchAuthFailureListenersInternalAuthenticationBackendLimitingTypeUsername JSONSchemaOpensearchAuthFailureListenersInternalAuthenticationBackendLimitingType = "username"
+)
+
+// Internal Authentication Backend Limiting
+type JSONSchemaOpensearchAuthFailureListenersInternalAuthenticationBackendLimiting struct {
+	// The number of login attempts allowed before login is blocked
+	AllowedTries int `json:"allowed_tries,omitempty" validate:"omitempty,gte=0,lte=2.147483647e+09"`
+	// The internal backend. Enter `internal`
+	AuthenticationBackend JSONSchemaOpensearchAuthFailureListenersInternalAuthenticationBackendLimitingAuthenticationBackend `json:"authentication_backend,omitempty" validate:"omitempty,lte=1024"`
+	// The duration of time that login remains blocked after a failed login
+	BlockExpirySeconds int `json:"block_expiry_seconds,omitempty" validate:"omitempty,gte=0,lte=2.147483647e+09"`
+	// The maximum number of blocked IP addresses
+	MaxBlockedClients int `json:"max_blocked_clients,omitempty" validate:"omitempty,gte=0,lte=2.147483647e+09"`
+	// The maximum number of tracked IP addresses that have failed login
+	MaxTrackedClients int `json:"max_tracked_clients,omitempty" validate:"omitempty,gte=0,lte=2.147483647e+09"`
+	// The window of time in which the value for `allowed_tries` is enforced
+	TimeWindowSeconds int `json:"time_window_seconds,omitempty" validate:"omitempty,gte=0,lte=2.147483647e+09"`
+	// The type of rate limiting
+	Type JSONSchemaOpensearchAuthFailureListenersInternalAuthenticationBackendLimitingType `json:"type,omitempty" validate:"omitempty,lte=1024"`
+}
+
+type JSONSchemaOpensearchAuthFailureListenersIPRateLimitingType string
+
+const (
+	JSONSchemaOpensearchAuthFailureListenersIPRateLimitingTypeIP JSONSchemaOpensearchAuthFailureListenersIPRateLimitingType = "ip"
+)
+
+// IP address rate limiting settings
+type JSONSchemaOpensearchAuthFailureListenersIPRateLimiting struct {
+	// The number of login attempts allowed before login is blocked
+	AllowedTries int `json:"allowed_tries,omitempty" validate:"omitempty,gte=1,lte=2.147483647e+09"`
+	// The duration of time that login remains blocked after a failed login
+	BlockExpirySeconds int `json:"block_expiry_seconds,omitempty" validate:"omitempty,gte=1,lte=36000"`
+	// The maximum number of blocked IP addresses
+	MaxBlockedClients int `json:"max_blocked_clients,omitempty" validate:"omitempty,gte=0,lte=2.147483647e+09"`
+	// The maximum number of tracked IP addresses that have failed login
+	MaxTrackedClients int `json:"max_tracked_clients,omitempty" validate:"omitempty,gte=0,lte=2.147483647e+09"`
+	// The window of time in which the value for `allowed_tries` is enforced
+	TimeWindowSeconds int `json:"time_window_seconds,omitempty" validate:"omitempty,gte=1,lte=36000"`
+	// The type of rate limiting
+	Type JSONSchemaOpensearchAuthFailureListenersIPRateLimitingType `json:"type,omitempty" validate:"omitempty,lte=1024"`
+}
+
+// Opensearch Security Plugin Settings
+type JSONSchemaOpensearchAuthFailureListeners struct {
+	// Internal Authentication Backend Limiting
+	InternalAuthenticationBackendLimiting *JSONSchemaOpensearchAuthFailureListenersInternalAuthenticationBackendLimiting `json:"internal_authentication_backend_limiting,omitempty"`
+	// IP address rate limiting settings
+	IPRateLimiting *JSONSchemaOpensearchAuthFailureListenersIPRateLimiting `json:"ip_rate_limiting,omitempty"`
+}
+
 // Opensearch Email Sender Settings
 type JSONSchemaOpensearchEmailSender struct {
 	// This should be identical to the Sender name defined in Opensearch dashboards
@@ -2689,6 +3014,118 @@ type JSONSchemaOpensearchIsmHistory struct {
 	IsmHistoryRolloverRetentionPeriod int `json:"ism_history_rollover_retention_period,omitempty" validate:"omitempty,gte=1,lte=2.147483647e+09"`
 }
 
+type JSONSchemaOpensearchSearchBackpressureMode string
+
+const (
+	JSONSchemaOpensearchSearchBackpressureModeMonitorOnly JSONSchemaOpensearchSearchBackpressureMode = "monitor_only"
+	JSONSchemaOpensearchSearchBackpressureModeEnforced    JSONSchemaOpensearchSearchBackpressureMode = "enforced"
+	JSONSchemaOpensearchSearchBackpressureModeDisabled    JSONSchemaOpensearchSearchBackpressureMode = "disabled"
+)
+
+// Node duress settings
+type JSONSchemaOpensearchSearchBackpressureNodeDuress struct {
+	// The CPU usage threshold (as a percentage) required for a node to be considered to be under duress. Default is 0.9
+	CPUThreshold float64 `json:"cpu_threshold,omitempty" validate:"omitempty,gte=0,lte=1"`
+	// The heap usage threshold (as a percentage) required for a node to be considered to be under duress. Default is 0.7
+	HeapThreshold float64 `json:"heap_threshold,omitempty" validate:"omitempty,gte=0,lte=1"`
+	// The number of successive limit breaches after which the node is considered to be under duress. Default is 3
+	NumSuccessiveBreaches int `json:"num_successive_breaches,omitempty" validate:"omitempty,gte=1"`
+}
+
+// Search shard settings
+type JSONSchemaOpensearchSearchBackpressureSearchShardTask struct {
+	// The maximum number of search tasks to cancel in a single iteration of the observer thread. Default is 10.0
+	CancellationBurst float64 `json:"cancellation_burst,omitempty" validate:"omitempty,gte=1"`
+	// The maximum number of tasks to cancel per millisecond of elapsed time. Default is 0.003
+	CancellationRate float64 `json:"cancellation_rate,omitempty" validate:"omitempty,gte=0"`
+	// The maximum number of tasks to cancel, as a percentage of successful task completions. Default is 0.1
+	CancellationRatio float64 `json:"cancellation_ratio,omitempty" validate:"omitempty,gte=0,lte=1"`
+	// The CPU usage threshold (in milliseconds) required for a single search shard task before it is considered for cancellation. Default is 15000
+	CPUTimeMillisThreshold int `json:"cpu_time_millis_threshold,omitempty" validate:"omitempty,gte=0"`
+	// The elapsed time threshold (in milliseconds) required for a single search shard task before it is considered for cancellation. Default is 30000
+	ElapsedTimeMillisThreshold int `json:"elapsed_time_millis_threshold,omitempty" validate:"omitempty,gte=0"`
+	// The number of previously completed search shard tasks to consider when calculating the rolling average of heap usage. Default is 100
+	HeapMovingAverageWindowSize int `json:"heap_moving_average_window_size,omitempty" validate:"omitempty,gte=0"`
+	// The heap usage threshold (as a percentage) required for a single search shard task before it is considered for cancellation. Default is 0.5
+	HeapPercentThreshold float64 `json:"heap_percent_threshold,omitempty" validate:"omitempty,gte=0,lte=1"`
+	// The minimum variance required for a single search shard task’s heap usage compared to the rolling average of previously completed tasks before it is considered for cancellation. Default is 2.0
+	HeapVariance float64 `json:"heap_variance,omitempty" validate:"omitempty,gte=0"`
+	// The heap usage threshold (as a percentage) required for the sum of heap usages of all search shard tasks before cancellation is applied. Default is 0.5
+	TotalHeapPercentThreshold float64 `json:"total_heap_percent_threshold,omitempty" validate:"omitempty,gte=0,lte=1"`
+}
+
+// Search task settings
+type JSONSchemaOpensearchSearchBackpressureSearchTask struct {
+	// The maximum number of search tasks to cancel in a single iteration of the observer thread. Default is 5.0
+	CancellationBurst float64 `json:"cancellation_burst,omitempty" validate:"omitempty,gte=1"`
+	// The maximum number of search tasks to cancel per millisecond of elapsed time. Default is 0.003
+	CancellationRate float64 `json:"cancellation_rate,omitempty" validate:"omitempty,gte=0"`
+	// The maximum number of search tasks to cancel, as a percentage of successful search task completions. Default is 0.1
+	CancellationRatio float64 `json:"cancellation_ratio,omitempty" validate:"omitempty,gte=0,lte=1"`
+	// The CPU usage threshold (in milliseconds) required for an individual parent task before it is considered for cancellation. Default is 30000
+	CPUTimeMillisThreshold int `json:"cpu_time_millis_threshold,omitempty" validate:"omitempty,gte=0"`
+	// The elapsed time threshold (in milliseconds) required for an individual parent task before it is considered for cancellation. Default is 45000
+	ElapsedTimeMillisThreshold int `json:"elapsed_time_millis_threshold,omitempty" validate:"omitempty,gte=0"`
+	// The window size used to calculate the rolling average of the heap usage for the completed parent tasks. Default is 10
+	HeapMovingAverageWindowSize int `json:"heap_moving_average_window_size,omitempty" validate:"omitempty,gte=0"`
+	// The heap usage threshold (as a percentage) required for an individual parent task before it is considered for cancellation. Default is 0.2
+	HeapPercentThreshold float64 `json:"heap_percent_threshold,omitempty" validate:"omitempty,gte=0,lte=1"`
+	// The heap usage variance required for an individual parent task before it is considered for cancellation. A task is considered for cancellation when taskHeapUsage is greater than or equal to heapUsageMovingAverage * variance. Default is 2.0
+	HeapVariance float64 `json:"heap_variance,omitempty" validate:"omitempty,gte=0"`
+	// The heap usage threshold (as a percentage) required for the sum of heap usages of all search tasks before cancellation is applied. Default is 0.5
+	TotalHeapPercentThreshold float64 `json:"total_heap_percent_threshold,omitempty" validate:"omitempty,gte=0,lte=1"`
+}
+
+// Search Backpressure Settings
+type JSONSchemaOpensearchSearchBackpressure struct {
+	// The search backpressure mode. Valid values are monitor_only, enforced, or disabled. Default is monitor_only
+	Mode JSONSchemaOpensearchSearchBackpressureMode `json:"mode,omitempty"`
+	// Node duress settings
+	NodeDuress *JSONSchemaOpensearchSearchBackpressureNodeDuress `json:"node_duress,omitempty"`
+	// Search shard settings
+	SearchShardTask *JSONSchemaOpensearchSearchBackpressureSearchShardTask `json:"search_shard_task,omitempty"`
+	// Search task settings
+	SearchTask *JSONSchemaOpensearchSearchBackpressureSearchTask `json:"search_task,omitempty"`
+}
+
+// Operating factor
+type JSONSchemaOpensearchShardIndexingPressureOperatingFactor struct {
+	// Specify the lower occupancy limit of the allocated quota of memory for the shard. If the total memory usage of a shard is below this limit, shard indexing backpressure decreases the current allocated memory for that shard. Default is 0.75
+	Lower float64 `json:"lower,omitempty" validate:"omitempty,gte=0"`
+	// Specify the optimal occupancy of the allocated quota of memory for the shard. If the total memory usage of a shard is at this level, shard indexing backpressure doesn’t change the current allocated memory for that shard. Default is 0.85
+	Optimal float64 `json:"optimal,omitempty" validate:"omitempty,gte=0"`
+	// Specify the upper occupancy limit of the allocated quota of memory for the shard. If the total memory usage of a shard is above this limit, shard indexing backpressure increases the current allocated memory for that shard. Default is 0.95
+	Upper float64 `json:"upper,omitempty" validate:"omitempty,gte=0"`
+}
+
+type JSONSchemaOpensearchShardIndexingPressurePrimaryParameterNode struct {
+	// Define the percentage of the node-level memory threshold that acts as a soft indicator for strain on a node. Default is 0.7
+	SoftLimit float64 `json:"soft_limit,omitempty" validate:"omitempty,gte=0"`
+}
+
+type JSONSchemaOpensearchShardIndexingPressurePrimaryParameterShard struct {
+	// Specify the minimum assigned quota for a new shard in any role (coordinator, primary, or replica). Shard indexing backpressure increases or decreases this allocated quota based on the inflow of traffic for the shard. Default is 0.001
+	MinLimit float64 `json:"min_limit,omitempty" validate:"omitempty,gte=0"`
+}
+
+// Primary parameter
+type JSONSchemaOpensearchShardIndexingPressurePrimaryParameter struct {
+	Node  *JSONSchemaOpensearchShardIndexingPressurePrimaryParameterNode  `json:"node,omitempty"`
+	Shard *JSONSchemaOpensearchShardIndexingPressurePrimaryParameterShard `json:"shard,omitempty"`
+}
+
+// Shard indexing back pressure settings
+type JSONSchemaOpensearchShardIndexingPressure struct {
+	// Enable or disable shard indexing backpressure. Default is false
+	Enabled *bool `json:"enabled,omitempty"`
+	// Run shard indexing backpressure in shadow mode or enforced mode. In shadow mode (value set as false), shard indexing backpressure tracks all granular-level metrics, but it doesn’t actually reject any indexing requests. In enforced mode (value set as true), shard indexing backpressure rejects any requests to the cluster that might cause a dip in its performance. Default is false
+	Enforced *bool `json:"enforced,omitempty"`
+	// Operating factor
+	OperatingFactor *JSONSchemaOpensearchShardIndexingPressureOperatingFactor `json:"operating_factor,omitempty"`
+	// Primary parameter
+	PrimaryParameter *JSONSchemaOpensearchShardIndexingPressurePrimaryParameter `json:"primary_parameter,omitempty"`
+}
+
 // OpenSearch settings
 type JSONSchemaOpensearch struct {
 	// Explicitly allow or block automatic creation of indices. Defaults to true
@@ -2696,7 +3133,7 @@ type JSONSchemaOpensearch struct {
 	// Require explicit index names when deleting
 	ActionDestructiveRequiresName *bool `json:"action_destructive_requires_name,omitempty"`
 	// Opensearch Security Plugin Settings
-	AuthFailureListeners map[string]any `json:"auth_failure_listeners,omitempty"`
+	AuthFailureListeners *JSONSchemaOpensearchAuthFailureListeners `json:"auth_failure_listeners,omitempty"`
 	// Controls the number of shards allowed in the cluster per data node
 	ClusterMaxShardsPerNode int `json:"cluster_max_shards_per_node,omitempty" validate:"omitempty,gte=100,lte=10000"`
 	// How many concurrent incoming/outgoing shard recoveries (normally replicas) are allowed to happen on a node. Defaults to 2.
@@ -2742,11 +3179,11 @@ type JSONSchemaOpensearch struct {
 	// Script compilation circuit breaker limits the number of inline script compilations within a period of time. Default is use-context
 	ScriptMaxCompilationsRate string `json:"script_max_compilations_rate,omitempty" validate:"omitempty,lte=1024"`
 	// Search Backpressure Settings
-	SearchBackpressure map[string]any `json:"search_backpressure,omitempty"`
+	SearchBackpressure *JSONSchemaOpensearchSearchBackpressure `json:"search_backpressure,omitempty"`
 	// Maximum number of aggregation buckets allowed in a single response. OpenSearch default value is used when this is not defined.
 	SearchMaxBuckets *int `json:"search_max_buckets,omitempty" validate:"omitempty,gte=1,lte=1e+06"`
 	// Shard indexing back pressure settings
-	ShardIndexingPressure map[string]any `json:"shard_indexing_pressure,omitempty"`
+	ShardIndexingPressure *JSONSchemaOpensearchShardIndexingPressure `json:"shard_indexing_pressure,omitempty"`
 	// Size for the thread pool queue. See documentation for exact details.
 	ThreadPoolAnalyzeQueueSize int `json:"thread_pool_analyze_queue_size,omitempty" validate:"omitempty,gte=10,lte=2000"`
 	// Size for the thread pool. See documentation for exact details. Do note this may have maximum value depending on CPU count - value is automatically lowered if set to higher than maximum value.
@@ -2974,59 +3411,6 @@ type JSONSchemaPglookout struct {
 	MaxFailoverReplicationTimeLag int `json:"max_failover_replication_time_lag,omitempty" validate:"omitempty,gte=10,lte=9.223372036854776e+18"`
 }
 
-type JSONSchemaRedisAclChannelsDefault string
-
-const (
-	JSONSchemaRedisAclChannelsDefaultAllchannels   JSONSchemaRedisAclChannelsDefault = "allchannels"
-	JSONSchemaRedisAclChannelsDefaultResetchannels JSONSchemaRedisAclChannelsDefault = "resetchannels"
-)
-
-type JSONSchemaRedisMaxmemoryPolicy string
-
-const (
-	JSONSchemaRedisMaxmemoryPolicyNoeviction     JSONSchemaRedisMaxmemoryPolicy = "noeviction"
-	JSONSchemaRedisMaxmemoryPolicyAllkeysLru     JSONSchemaRedisMaxmemoryPolicy = "allkeys-lru"
-	JSONSchemaRedisMaxmemoryPolicyVolatileLru    JSONSchemaRedisMaxmemoryPolicy = "volatile-lru"
-	JSONSchemaRedisMaxmemoryPolicyAllkeysRandom  JSONSchemaRedisMaxmemoryPolicy = "allkeys-random"
-	JSONSchemaRedisMaxmemoryPolicyVolatileRandom JSONSchemaRedisMaxmemoryPolicy = "volatile-random"
-	JSONSchemaRedisMaxmemoryPolicyVolatileTtl    JSONSchemaRedisMaxmemoryPolicy = "volatile-ttl"
-	JSONSchemaRedisMaxmemoryPolicyVolatileLfu    JSONSchemaRedisMaxmemoryPolicy = "volatile-lfu"
-	JSONSchemaRedisMaxmemoryPolicyAllkeysLfu     JSONSchemaRedisMaxmemoryPolicy = "allkeys-lfu"
-)
-
-type JSONSchemaRedisPersistence string
-
-const (
-	JSONSchemaRedisPersistenceOff JSONSchemaRedisPersistence = "off"
-	JSONSchemaRedisPersistenceRdb JSONSchemaRedisPersistence = "rdb"
-)
-
-// Redis settings
-type JSONSchemaRedis struct {
-	// Determines default pub/sub channels' ACL for new users if ACL is not supplied. When this option is not defined, all_channels is assumed to keep backward compatibility. This option doesn't affect Redis configuration acl-pubsub-default.
-	AclChannelsDefault JSONSchemaRedisAclChannelsDefault `json:"acl_channels_default,omitempty"`
-	// Set Redis IO thread count. Changing this will cause a restart of the Redis service.
-	IoThreads int `json:"io_threads,omitempty" validate:"omitempty,gte=1,lte=32"`
-	// LFU maxmemory-policy counter decay time in minutes
-	LfuDecayTime int `json:"lfu_decay_time,omitempty" validate:"omitempty,gte=1,lte=120"`
-	// Counter logarithm factor for volatile-lfu and allkeys-lfu maxmemory-policies
-	LfuLogFactor int `json:"lfu_log_factor,omitempty" validate:"omitempty,gte=0,lte=100"`
-	// Redis maxmemory-policy
-	MaxmemoryPolicy JSONSchemaRedisMaxmemoryPolicy `json:"maxmemory_policy,omitempty"`
-	// Set notify-keyspace-events option
-	NotifyKeyspaceEvents string `json:"notify_keyspace_events,omitempty" validate:"omitempty,lte=32"`
-	// Set number of Redis databases. Changing this will cause a restart of the Redis service.
-	NumberOfDatabases int `json:"number_of_databases,omitempty" validate:"omitempty,gte=1,lte=128"`
-	// When persistence is 'rdb', Redis does RDB dumps each 10 minutes if any key is changed. Also RDB dumps are done according to backup schedule for backup purposes. When persistence is 'off', no RDB dumps and backups are done, so data can be lost at any moment if service is restarted for any reason, or if service is powered off. Also service can't be forked.
-	Persistence JSONSchemaRedisPersistence `json:"persistence,omitempty"`
-	// Set output buffer limit for pub / sub clients in MB. The value is the hard limit, the soft limit is 1/4 of the hard limit. When setting the limit, be mindful of the available memory in the selected service plan.
-	PubsubClientOutputBufferLimit int `json:"pubsub_client_output_buffer_limit,omitempty" validate:"omitempty,gte=32,lte=512"`
-	// Require SSL to access Redis
-	SSL *bool `json:"ssl,omitempty"`
-	// Redis idle connection timeout in seconds
-	Timeout int `json:"timeout,omitempty" validate:"omitempty,gte=0,lte=3.1536e+07"`
-}
-
 // Schema Registry configuration
 type JSONSchemaSchemaRegistry struct {
 	// If true, Karapace / Schema Registry on the service nodes can participate in leader election. It might be needed to disable this when the schemas topic is replicated to a secondary cluster and Karapace / Schema Registry there must not participate in leader election. Defaults to `true`.
@@ -3035,10 +3419,101 @@ type JSONSchemaSchemaRegistry struct {
 	TopicName string `json:"topic_name,omitempty" validate:"omitempty,gte=1,lte=249"`
 }
 
+// Configuration options for Thanos Compactor.
+type JSONSchemaThanosCompactor struct {
+	// Retention time for data in days for each resolution (5m, 1h, raw)
+	RetentionDays int `json:"retention.days,omitempty" validate:"omitempty,gte=0"`
+}
+
+// Configuration options for Thanos Query.
+type JSONSchemaThanosQuery struct {
+	// Set the default evaluation interval for subqueries.
+	QueryDefaultEvaluationInterval string `json:"query.default-evaluation-interval,omitempty" validate:"omitempty,lte=20"`
+	// The maximum lookback duration for retrieving metrics during expression evaluations in PromQL. PromQL always evaluates the query for a certain timestamp, and it looks back for the given amount of time to get the latest sample. If it exceeds the maximum lookback delta, it assumes the series is stale and returns none (a gap). The lookback delta should be set to at least 2 times the slowest scrape interval. If unset, it will use the promql default of 5m.
+	QueryLookbackDelta string `json:"query.lookback-delta,omitempty" validate:"omitempty,lte=20"`
+	// The default metadata time range duration for retrieving labels through Labels and Series API when the range parameters are not specified. The zero value means the range covers the time since the beginning.
+	QueryMetadataDefaultTimeRange string `json:"query.metadata.default-time-range,omitempty" validate:"omitempty,lte=20"`
+	// Maximum time to process a query by the query node.
+	QueryTimeout string `json:"query.timeout,omitempty" validate:"omitempty,lte=20"`
+	// The maximum samples allowed for a single Series request. The Series call fails if this limit is exceeded. Set to 0 for no limit. NOTE: For efficiency, the limit is internally implemented as 'chunks limit' considering each chunk contains a maximum of 120 samples. The default value is 100 * store.limits.request-series.
+	StoreLimitsRequestSamples int `json:"store.limits.request-samples,omitempty" validate:"omitempty,gte=0,lte=1e+08"`
+	// The maximum series allowed for a single Series request. The Series call fails if this limit is exceeded. Set to 0 for no limit. The default value is 1000 * cpu_count.
+	StoreLimitsRequestSeries int `json:"store.limits.request-series,omitempty" validate:"omitempty,gte=0,lte=1e+08"`
+}
+
+// Configuration options for Thanos Query Frontend.
+type JSONSchemaThanosQueryFrontend struct {
+	// Whether to align the query range boundaries with the step. If enabled, the query range boundaries will be aligned to the step, providing more accurate results for queries with high-resolution data.
+	QueryRangeAlignRangeWithStep *bool `json:"query-range.align-range-with-step,omitempty"`
+}
+
+// Thanos settings
+type JSONSchemaThanos struct {
+	// Configuration options for Thanos Compactor.
+	Compactor *JSONSchemaThanosCompactor `json:"compactor,omitempty"`
+	// Configuration options for Thanos Query.
+	Query *JSONSchemaThanosQuery `json:"query,omitempty"`
+	// Configuration options for Thanos Query Frontend.
+	QueryFrontend *JSONSchemaThanosQueryFrontend `json:"query_frontend,omitempty"`
+}
+
 // System-wide settings for the timescaledb extension
 type JSONSchemaTimescaledb struct {
 	// The number of background workers for timescaledb operations. You should configure this setting to the sum of your number of databases and the total number of concurrent background workers you want running at any given point in time.
 	MaxBackgroundWorkers int `json:"max_background_workers,omitempty" validate:"omitempty,gte=1,lte=4096"`
+}
+
+type JSONSchemaValkeyAclChannelsDefault string
+
+const (
+	JSONSchemaValkeyAclChannelsDefaultAllchannels   JSONSchemaValkeyAclChannelsDefault = "allchannels"
+	JSONSchemaValkeyAclChannelsDefaultResetchannels JSONSchemaValkeyAclChannelsDefault = "resetchannels"
+)
+
+type JSONSchemaValkeyMaxmemoryPolicy string
+
+const (
+	JSONSchemaValkeyMaxmemoryPolicyNoeviction     JSONSchemaValkeyMaxmemoryPolicy = "noeviction"
+	JSONSchemaValkeyMaxmemoryPolicyAllkeysLru     JSONSchemaValkeyMaxmemoryPolicy = "allkeys-lru"
+	JSONSchemaValkeyMaxmemoryPolicyVolatileLru    JSONSchemaValkeyMaxmemoryPolicy = "volatile-lru"
+	JSONSchemaValkeyMaxmemoryPolicyAllkeysRandom  JSONSchemaValkeyMaxmemoryPolicy = "allkeys-random"
+	JSONSchemaValkeyMaxmemoryPolicyVolatileRandom JSONSchemaValkeyMaxmemoryPolicy = "volatile-random"
+	JSONSchemaValkeyMaxmemoryPolicyVolatileTtl    JSONSchemaValkeyMaxmemoryPolicy = "volatile-ttl"
+	JSONSchemaValkeyMaxmemoryPolicyVolatileLfu    JSONSchemaValkeyMaxmemoryPolicy = "volatile-lfu"
+	JSONSchemaValkeyMaxmemoryPolicyAllkeysLfu     JSONSchemaValkeyMaxmemoryPolicy = "allkeys-lfu"
+)
+
+type JSONSchemaValkeyPersistence string
+
+const (
+	JSONSchemaValkeyPersistenceOff JSONSchemaValkeyPersistence = "off"
+	JSONSchemaValkeyPersistenceRdb JSONSchemaValkeyPersistence = "rdb"
+)
+
+// Valkey settings
+type JSONSchemaValkey struct {
+	// Determines default pub/sub channels' ACL for new users if ACL is not supplied. When this option is not defined, all_channels is assumed to keep backward compatibility. This option doesn't affect Valkey configuration acl-pubsub-default.
+	AclChannelsDefault JSONSchemaValkeyAclChannelsDefault `json:"acl_channels_default,omitempty"`
+	// Set Valkey IO thread count. Changing this will cause a restart of the Valkey service.
+	IoThreads int `json:"io_threads,omitempty" validate:"omitempty,gte=1,lte=32"`
+	// LFU maxmemory-policy counter decay time in minutes
+	LfuDecayTime int `json:"lfu_decay_time,omitempty" validate:"omitempty,gte=1,lte=120"`
+	// Counter logarithm factor for volatile-lfu and allkeys-lfu maxmemory-policies
+	LfuLogFactor int `json:"lfu_log_factor,omitempty" validate:"omitempty,gte=0,lte=100"`
+	// Valkey maxmemory-policy
+	MaxmemoryPolicy JSONSchemaValkeyMaxmemoryPolicy `json:"maxmemory_policy,omitempty"`
+	// Set notify-keyspace-events option
+	NotifyKeyspaceEvents string `json:"notify_keyspace_events,omitempty" validate:"omitempty,lte=32"`
+	// Set number of Valkey databases. Changing this will cause a restart of the Valkey service.
+	NumberOfDatabases int `json:"number_of_databases,omitempty" validate:"omitempty,gte=1,lte=128"`
+	// When persistence is 'rdb', Valkey does RDB dumps each 10 minutes if any key is changed. Also RDB dumps are done according to backup schedule for backup purposes. When persistence is 'off', no RDB dumps and backups are done, so data can be lost at any moment if service is restarted for any reason, or if service is powered off. Also service can't be forked.
+	Persistence JSONSchemaValkeyPersistence `json:"persistence,omitempty"`
+	// Set output buffer limit for pub / sub clients in MB. The value is the hard limit, the soft limit is 1/4 of the hard limit. When setting the limit, be mindful of the available memory in the selected service plan.
+	PubsubClientOutputBufferLimit int `json:"pubsub_client_output_buffer_limit,omitempty" validate:"omitempty,gte=32,lte=512"`
+	// Require SSL to access Valkey
+	SSL *bool `json:"ssl,omitempty"`
+	// Valkey idle connection timeout in seconds
+	Timeout int `json:"timeout,omitempty" validate:"omitempty,gte=0,lte=3.1536e+07"`
 }
 
 // Kubelet image GC options
@@ -3185,6 +3660,20 @@ type Manager struct {
 	ID UUID `json:"id,omitempty"`
 	// Manager type
 	Type ManagerType `json:"type,omitempty"`
+}
+
+// Cluster networking configuration.
+type Networking struct {
+	// CIDR Range for Pods in cluster. This must not overlap with any IP ranges assigned to pods. Max of two, comma-separated, dual-stack CIDRs is allowed.
+	// If not specified, defaults to 192.168.0.0/16.
+	ClusterCidr string `json:"cluster-cidr,omitempty"`
+	// Mask size for node cidr in cluster. It must be larger than the Pod CIDR subnet mask. Defaults to 24
+	NodeCidrMaskSizeIpv4 int64 `json:"node-cidr-mask-size-ipv4,omitempty" validate:"omitempty,gt=0"`
+	// Mask size for node cidr in cluster. It must be larger than the Pod CIDR subnet mask. Defaults to 64
+	NodeCidrMaskSizeIpv6 int64 `json:"node-cidr-mask-size-ipv6,omitempty" validate:"omitempty,gt=0"`
+	// CIDR range for service cluster IPs. This must not overlap with any IP ranges assigned to nodes or pods. Max of two, comma-separated, dual-stack CIDRs is allowed.
+	// If not specified, defaults to 10.96.0.0/12.
+	ServiceClusterIPRange string `json:"service-cluster-ip-range,omitempty"`
 }
 
 type OperationReason string
@@ -3409,6 +3898,36 @@ type SecurityGroupRule struct {
 	StartPort int64 `json:"start-port,omitempty" validate:"omitempty,gte=1,lte=65535"`
 }
 
+// Kubernetes Audit parameters
+type SKSAudit struct {
+	// Enabled
+	Enabled        *bool                  `json:"enabled,omitempty"`
+	Endpoint       SKSAuditEndpoint       `json:"endpoint,omitempty" validate:"omitempty,gte=1,lte=2000"`
+	InitialBackoff SKSAuditInitialBackoff `json:"initial-backoff,omitempty" validate:"omitempty,gte=1,lte=10"`
+}
+
+type SKSAuditBearerToken string
+
+// Kubernetes Audit parameters
+type SKSAuditCreate struct {
+	BearerToken    SKSAuditBearerToken    `json:"bearer-token" validate:"required,gte=1,lte=2000"`
+	Endpoint       SKSAuditEndpoint       `json:"endpoint" validate:"required,gte=1,lte=2000"`
+	InitialBackoff SKSAuditInitialBackoff `json:"initial-backoff,omitempty" validate:"omitempty,gte=1,lte=10"`
+}
+
+type SKSAuditEndpoint string
+
+type SKSAuditInitialBackoff string
+
+// Kubernetes Audit parameters
+type SKSAuditUpdate struct {
+	BearerToken SKSAuditBearerToken `json:"bearer-token,omitempty" validate:"omitempty,gte=1,lte=2000"`
+	// Enable or Disable Kubernetes Audit
+	Enabled        *bool                  `json:"enabled,omitempty"`
+	Endpoint       SKSAuditEndpoint       `json:"endpoint,omitempty" validate:"omitempty,gte=1,lte=2000"`
+	InitialBackoff SKSAuditInitialBackoff `json:"initial-backoff,omitempty" validate:"omitempty,gte=1,lte=10"`
+}
+
 type SKSClusterCni string
 
 const (
@@ -3426,20 +3945,24 @@ const (
 type SKSClusterState string
 
 const (
-	SKSClusterStateRotatingCcmCredentials SKSClusterState = "rotating-ccm-credentials"
-	SKSClusterStateCreating               SKSClusterState = "creating"
-	SKSClusterStateUpgrading              SKSClusterState = "upgrading"
-	SKSClusterStateDeleting               SKSClusterState = "deleting"
-	SKSClusterStateRunning                SKSClusterState = "running"
-	SKSClusterStateSuspending             SKSClusterState = "suspending"
-	SKSClusterStateUpdating               SKSClusterState = "updating"
-	SKSClusterStateError                  SKSClusterState = "error"
+	SKSClusterStateRotatingCsiCredentials       SKSClusterState = "rotating-csi-credentials"
+	SKSClusterStateRotatingCcmCredentials       SKSClusterState = "rotating-ccm-credentials"
+	SKSClusterStateCreating                     SKSClusterState = "creating"
+	SKSClusterStateUpgrading                    SKSClusterState = "upgrading"
+	SKSClusterStateDeleting                     SKSClusterState = "deleting"
+	SKSClusterStateRunning                      SKSClusterState = "running"
+	SKSClusterStateSuspending                   SKSClusterState = "suspending"
+	SKSClusterStateUpdating                     SKSClusterState = "updating"
+	SKSClusterStateError                        SKSClusterState = "error"
+	SKSClusterStateRotatingKarpenterCredentials SKSClusterState = "rotating-karpenter-credentials"
+	SKSClusterStateResuming                     SKSClusterState = "resuming"
 )
 
 // SKS Cluster
 type SKSCluster struct {
-	// Cluster addons
-	Addons []string `json:"addons,omitempty"`
+	Addons *SKSClusterAddons `json:"addons,omitempty"`
+	// Kubernetes Audit parameters
+	Audit *SKSAudit `json:"audit,omitempty"`
 	// Enable auto upgrade of the control plane to the latest patch version available
 	AutoUpgrade *bool `json:"auto-upgrade,omitempty"`
 	// Cluster CNI
@@ -3448,11 +3971,17 @@ type SKSCluster struct {
 	CreatedAT time.Time `json:"created-at,omitempty"`
 	// Cluster description
 	Description string `json:"description,omitempty" validate:"omitempty,lte=255"`
+	// Indicates whether to deploy the Kubernetes network proxy.
+	EnableKubeProxy *bool `json:"enable-kube-proxy,omitempty"`
+	// Indicates whether to add operators certificate authority (CA) as part of trusted CAs for the API server.
+	EnableOperatorsCA *bool `json:"enable-operators-ca,omitempty"`
 	// Cluster endpoint
 	Endpoint string `json:"endpoint,omitempty"`
+	// A list of Kubernetes-only Alpha features to enable for API server component
+	FeatureGates []string `json:"feature-gates,omitempty"`
 	// Cluster ID
-	ID     UUID   `json:"id,omitempty"`
-	Labels Labels `json:"labels,omitempty"`
+	ID     UUID             `json:"id,omitempty"`
+	Labels SKSClusterLabels `json:"labels,omitempty"`
 	// Cluster level
 	Level SKSClusterLevel `json:"level,omitempty"`
 	// Cluster name
@@ -3465,16 +3994,26 @@ type SKSCluster struct {
 	Version string `json:"version,omitempty"`
 }
 
-type SKSClusterDeprecatedResource map[string]string
+type SKSClusterAddons []string
+
+type SKSClusterDeprecatedResource struct {
+	Group          string `json:"group,omitempty"`
+	RemovedRelease string `json:"removed-release,omitempty"`
+	Resource       string `json:"resource,omitempty"`
+	Subresource    string `json:"subresource,omitempty"`
+	Version        string `json:"version,omitempty"`
+}
+
+type SKSClusterLabels map[string]string
 
 // Kubeconfig request for a SKS cluster
 type SKSKubeconfigRequest struct {
 	// List of roles. The certificate present in the Kubeconfig will have these roles set in the Org field.
-	Groups []string `json:"groups,omitempty"`
+	Groups []string `json:"groups" validate:"required"`
 	// Validity in seconds of the Kubeconfig user certificate (default: 30 days)
 	Ttl int64 `json:"ttl,omitempty" validate:"omitempty,gt=0"`
 	// User name in the generated Kubeconfig. The certificate present in the Kubeconfig will also have this name set for the CN field.
-	User string `json:"user,omitempty"`
+	User string `json:"user" validate:"required"`
 }
 
 type SKSNodepoolPublicIPAssignment string
@@ -3519,8 +4058,8 @@ type SKSNodepool struct {
 	// Compute instance type
 	InstanceType *InstanceType `json:"instance-type,omitempty"`
 	// Kubelet image GC options
-	KubeletImageGC *KubeletImageGC `json:"kubelet-image-gc,omitempty"`
-	Labels         Labels          `json:"labels,omitempty"`
+	KubeletImageGC *KubeletImageGC   `json:"kubelet-image-gc,omitempty"`
+	Labels         SKSNodepoolLabels `json:"labels,omitempty"`
 	// Nodepool name
 	Name string `json:"name,omitempty" validate:"omitempty,gte=1,lte=255"`
 	// Nodepool Private Networks
@@ -3541,6 +4080,8 @@ type SKSNodepool struct {
 	// Nodepool version
 	Version string `json:"version,omitempty"`
 }
+
+type SKSNodepoolLabels map[string]string
 
 type SKSNodepoolTaintEffect string
 
@@ -3722,4 +4263,5 @@ const (
 	ZoneNameDEFra1 ZoneName = "de-fra-1"
 	ZoneNameBGSof1 ZoneName = "bg-sof-1"
 	ZoneNameATVie2 ZoneName = "at-vie-2"
+	ZoneNameHrZag1 ZoneName = "hr-zag-1"
 )

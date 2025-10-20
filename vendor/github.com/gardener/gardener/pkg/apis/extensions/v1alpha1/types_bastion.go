@@ -1,16 +1,6 @@
-// Copyright 2021 SAP SE or an SAP affiliate company. All rights reserved. This file is licensed under the Apache Software License, v. 2 except as noted otherwise in the LICENSE file
+// SPDX-FileCopyrightText: SAP SE or an SAP affiliate company and Gardener contributors
 //
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//      http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// SPDX-License-Identifier: Apache-2.0
 
 package v1alpha1
 
@@ -39,6 +29,7 @@ type Bastion struct {
 	metav1.TypeMeta `json:",inline"`
 	// +optional
 	metav1.ObjectMeta `json:"metadata,omitempty"`
+
 	// Spec is the specification of this Bastion.
 	// If the object's deletion timestamp is set, this field is immutable.
 	Spec BastionSpec `json:"spec"`
@@ -61,6 +52,7 @@ func (b *Bastion) GetExtensionStatus() Status {
 type BastionSpec struct {
 	// DefaultSpec is a structure containing common fields used by all extension resources.
 	DefaultSpec `json:",inline"`
+
 	// UserData is the base64-encoded user data for the bastion instance. This should
 	// contain code to provision the SSH key on the bastion instance.
 	// This field is immutable.
@@ -79,6 +71,7 @@ type BastionIngressPolicy struct {
 type BastionStatus struct {
 	// DefaultStatus is a structure containing common fields used by all extension resources.
 	DefaultStatus `json:",inline"`
+
 	// Ingress is the external IP and/or hostname of the bastion host.
 	// +optional
 	Ingress *corev1.LoadBalancerIngress `json:"ingress,omitempty"`
@@ -88,9 +81,11 @@ type BastionStatus struct {
 
 // BastionList is a collection of Bastions.
 type BastionList struct {
-	metav1.TypeMeta
+	metav1.TypeMeta `json:",inline"`
 	// Standard list object metadata.
-	metav1.ListMeta
+	// +optional
+	metav1.ListMeta `json:"metadata,omitempty"`
+
 	// Items is the list of Bastions.
-	Items []Bastion
+	Items []Bastion `json:"items"`
 }

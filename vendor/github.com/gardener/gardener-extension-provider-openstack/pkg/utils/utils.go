@@ -1,23 +1,16 @@
-/*
- * Copyright 2019 SAP SE or an SAP affiliate company. All rights reserved. This file is licensed under the Apache Software License, v. 2 except as noted otherwise in the LICENSE file
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- *
- */
+// SPDX-FileCopyrightText: SAP SE or an SAP affiliate company and Gardener contributors
+//
+// SPDX-License-Identifier: Apache-2.0
 
 package utils
 
 import (
+	"fmt"
 	"strings"
+	"time"
+
+	"github.com/go-logr/logr"
+	utilsnet "k8s.io/utils/net"
 )
 
 // IsEmptyString checks whether a string is empty
@@ -28,14 +21,6 @@ func IsEmptyString(s *string) bool {
 // IsStringPtrValueEqual checks whether the value of string pointer `a` is equal to value of string `b`.
 func IsStringPtrValueEqual(a *string, b string) bool {
 	return a != nil && *a == b
-}
-
-// StringValue returns an empty string (value/ptr)
-func StringValue(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
 }
 
 // StringEqual compares to strings
@@ -72,4 +57,32 @@ func SimpleMatch(pattern, text string) (bool, int) {
 	}
 
 	return false, 0
+}
+
+// ComputeEgressCIDRs converts an IP to a CIDR depending on the IP family.
+func ComputeEgressCIDRs(ips []string) []string {
+	var result []string
+	for _, ip := range ips {
+		switch {
+		case utilsnet.IsIPv4String(ip):
+			result = append(result, fmt.Sprintf("%s/32", ip))
+		case utilsnet.IsIPv6String(ip):
+			result = append(result, fmt.Sprintf("%s/128", ip))
+		}
+	}
+	return result
+}
+
+// Retry performs a function with retries, delay, and a max number of attempts
+func Retry(maxRetries int, delay time.Duration, log logr.Logger, fn func() error) error {
+	var err error
+	for i := 0; i < maxRetries; i++ {
+		err = fn()
+		if err == nil {
+			return nil
+		}
+		log.Info(fmt.Sprintf("Attempt %d failed, retrying in %v: %v", i+1, delay, err))
+		time.Sleep(delay)
+	}
+	return err
 }

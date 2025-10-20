@@ -26,17 +26,19 @@ type ProfileReferrals struct {
 
 // Profile represents a Profile object
 type Profile struct {
-	UID                int              `json:"uid"`
-	Username           string           `json:"username"`
-	Email              string           `json:"email"`
-	Timezone           string           `json:"timezone"`
-	EmailNotifications bool             `json:"email_notifications"`
-	IPWhitelistEnabled bool             `json:"ip_whitelist_enabled"`
-	TwoFactorAuth      bool             `json:"two_factor_auth"`
-	Restricted         bool             `json:"restricted"`
-	LishAuthMethod     LishAuthMethod   `json:"lish_auth_method"`
-	Referrals          ProfileReferrals `json:"referrals"`
-	AuthorizedKeys     []string         `json:"authorized_keys"`
+	UID                 int              `json:"uid"`
+	Username            string           `json:"username"`
+	Email               string           `json:"email"`
+	Timezone            string           `json:"timezone"`
+	EmailNotifications  bool             `json:"email_notifications"`
+	IPWhitelistEnabled  bool             `json:"ip_whitelist_enabled"`
+	TwoFactorAuth       bool             `json:"two_factor_auth"`
+	Restricted          bool             `json:"restricted"`
+	LishAuthMethod      LishAuthMethod   `json:"lish_auth_method"`
+	Referrals           ProfileReferrals `json:"referrals"`
+	AuthorizedKeys      []string         `json:"authorized_keys"`
+	AuthenticationType  string           `json:"authentication_type"`
+	VerifiedPhoneNumber string           `json:"verified_phone_number,omitempty"`
 }
 
 // ProfileUpdateOptions fields are those accepted by UpdateProfile
@@ -64,19 +66,15 @@ func (i Profile) GetUpdateOptions() (o ProfileUpdateOptions) {
 	o.TwoFactorAuth = copyBool(&i.TwoFactorAuth)
 	o.Restricted = copyBool(&i.Restricted)
 
-	return
+	return o
 }
 
 // GetProfile returns the Profile of the authenticated user
 func (c *Client) GetProfile(ctx context.Context) (*Profile, error) {
-	e := "profile"
-	response, err := doGETRequest[Profile](ctx, c, e)
-	return response, err
+	return doGETRequest[Profile](ctx, c, "profile")
 }
 
 // UpdateProfile updates the Profile with the specified id
 func (c *Client) UpdateProfile(ctx context.Context, opts ProfileUpdateOptions) (*Profile, error) {
-	e := "profile"
-	response, err := doPUTRequest[Profile](ctx, c, e, opts)
-	return response, err
+	return doPUTRequest[Profile](ctx, c, "profile", opts)
 }

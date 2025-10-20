@@ -1,23 +1,12 @@
-// Copyright 2018 SAP SE or an SAP affiliate company. All rights reserved. This file is licensed under the Apache Software License, v. 2 except as noted otherwise in the LICENSE file
+// SPDX-FileCopyrightText: SAP SE or an SAP affiliate company and Gardener contributors
 //
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//      http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// SPDX-License-Identifier: Apache-2.0
 
 package core
 
 import (
 	"time"
 
-	autoscalingv1 "k8s.io/api/autoscaling/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -34,6 +23,7 @@ type Shoot struct {
 	metav1.TypeMeta
 	// Standard object metadata.
 	metav1.ObjectMeta
+
 	// Specification of the Shoot cluster.
 	// If the object's deletion timestamp is set, this field is immutable.
 	Spec ShootSpec
@@ -48,6 +38,7 @@ type ShootList struct {
 	metav1.TypeMeta
 	// Standard list object metadata.
 	metav1.ListMeta
+
 	// Items is the list of Shoots.
 	Items []Shoot
 }
@@ -56,6 +47,7 @@ type ShootList struct {
 type ShootTemplate struct {
 	// Standard object metadata.
 	metav1.ObjectMeta
+
 	// Specification of the desired behavior of the Shoot.
 	Spec ShootSpec
 }
@@ -64,8 +56,11 @@ type ShootTemplate struct {
 type ShootSpec struct {
 	// Addons contains information about enabled/disabled addons and their configuration.
 	Addons *Addons
-	// CloudProfileName is a name of a CloudProfile object. This field is immutable.
-	CloudProfileName string
+	// CloudProfileName is a name of a CloudProfile object.
+	// Deprecated: This field will be removed in a future version of Gardener. Use `CloudProfile` instead.
+	// Until Kubernetes v1.33, this field is synced with the `CloudProfile` field.
+	// Starting with Kubernetes v1.34, this field is set to empty string and must not be provided anymore.
+	CloudProfileName *string
 	// DNS contains information about the DNS settings of the Shoot.
 	DNS *DNS
 	// Extensions contain type and provider information for Shoot extensions.
@@ -87,9 +82,12 @@ type ShootSpec struct {
 	Purpose *ShootPurpose
 	// Region is a name of a region. This field is immutable.
 	Region string
-	// SecretBindingName is the name of the a SecretBinding that has a reference to the provider secret.
+	// SecretBindingName is the name of a SecretBinding that has a reference to the provider secret.
 	// The credentials inside the provider secret will be used to create the shoot in the respective account.
+	// The field is mutually exclusive with CredentialsBindingName.
 	// This field is immutable.
+	//
+	// Deprecated: Use CredentialsBindingName instead. See https://github.com/gardener/gardener/blob/master/docs/usage/shoot-operations/secretbinding-to-credentialsbinding-migration.md for migration instructions.
 	SecretBindingName *string
 	// SeedName is the name of the seed cluster that runs the control plane of the Shoot.
 	SeedName *string
@@ -110,16 +108,18 @@ type ShootSpec struct {
 	// If not specified, the default scheduler takes over.
 	// This field is immutable.
 	SchedulerName *string
-}
-
-// GetProviderType gets the type of the provider.
-func (s *Shoot) GetProviderType() string {
-	return s.Spec.Provider.Type
+	// CloudProfile is a reference to a CloudProfile or a NamespacedCloudProfile.
+	CloudProfile *CloudProfileReference
+	// CredentialsBindingName is the name of a CredentialsBinding that has a reference to the provider credentials.
+	// The credentials will be used to create the shoot in the respective account. The field is mutually exclusive with SecretBindingName.
+	CredentialsBindingName *string
+	// AccessRestrictions describe a list of access restrictions for this shoot cluster.
+	AccessRestrictions []AccessRestrictionWithOptions
 }
 
 // ShootStatus holds the most recently observed status of the Shoot cluster.
 type ShootStatus struct {
-	// Conditions represents the latest available observations of a Shoots's current state.
+	// Conditions represents the latest available observations of a Shoot's current state.
 	Conditions []Condition
 	// Constraints represents conditions of a Shoot's current state that constraint some operations on it.
 	Constraints []Condition
@@ -143,15 +143,17 @@ type ShootStatus struct {
 	// SeedName is the name of the seed cluster that runs the control plane of the Shoot. This value is only written
 	// after a successful create/reconcile operation. It will be used when control planes are moved between Seeds.
 	SeedName *string
-	// TechnicalID is the name that is used for creating the Seed namespace, the infrastructure resources, and
-	// basically everything that is related to this particular Shoot. This field is immutable.
+	// TechnicalID is a unique technical ID for this Shoot. It is used for the infrastructure resources, and
+	// basically everything that is related to this particular Shoot. For regular shoot clusters, this is also the name
+	// of the namespace in the seed cluster running the shoot's control plane. This field is immutable.
 	TechnicalID string
 	// UID is a unique identifier for the Shoot cluster to avoid portability between Kubernetes clusters.
 	// It is used to compute unique hashes. This field is immutable.
 	UID types.UID
 	// ClusterIdentity is the identity of the Shoot cluster. This field is immutable.
 	ClusterIdentity *string
-	// List of addresses on which the Kube API server can be reached.
+	// List of addresses that are relevant to the shoot.
+	// These include the Kube API server address and also the service account issuer.
 	AdvertisedAddresses []ShootAdvertisedAddress
 	// MigrationStartTime is the time when a migration to a different seed was initiated.
 	MigrationStartTime *metav1.Time
@@ -159,6 +161,14 @@ type ShootStatus struct {
 	Credentials *ShootCredentials
 	// LastMaintenance holds information about the last maintenance operations on the Shoot.
 	LastMaintenance *LastMaintenance
+	// EncryptedResources is the list of resources in the Shoot which are currently encrypted.
+	// Secrets are encrypted by default and are not part of the list.
+	// See https://github.com/gardener/gardener/blob/master/docs/usage/security/etcd_encryption_config.md for more details.
+	EncryptedResources []string
+	// Networking contains information about cluster networking such as CIDRs.
+	Networking *NetworkingStatus
+	// InPlaceUpdates contains information about in-place updates for the Shoot workers.
+	InPlaceUpdates *InPlaceUpdatesStatus
 }
 
 // LastMaintenance holds information about a maintenance operation on the Shoot.
@@ -173,6 +183,34 @@ type LastMaintenance struct {
 	FailureReason *string
 }
 
+// NetworkingStatus contains information about cluster networking such as CIDRs.
+type NetworkingStatus struct {
+	// Pods are the CIDRs of the pod network.
+	Pods []string
+	// Nodes are the CIDRs of the node network.
+	Nodes []string
+	// Services are the CIDRs of the service network.
+	Services []string
+	// EgressCIDRs is a list of CIDRs used by the shoot as the source IP for egress traffic as reported by the used
+	// Infrastructure extension controller. For certain environments the egress IPs may not be stable in which case the
+	// extension controller may opt to not populate this field.
+	EgressCIDRs []string
+}
+
+// InPlaceUpdatesStatus contains information about in-place updates for the Shoot workers.
+type InPlaceUpdatesStatus struct {
+	// PendingWorkerUpdates contains information about worker pools pending in-place updates.
+	PendingWorkerUpdates *PendingWorkerUpdates
+}
+
+// PendingWorkerUpdates contains information about worker pools pending in-place update.
+type PendingWorkerUpdates struct {
+	// AutoInPlaceUpdate contains the names of the pending worker pools with strategy AutoInPlaceUpdate.
+	AutoInPlaceUpdate []string
+	// ManualInPlaceUpdate contains the names of the pending worker pools with strategy ManualInPlaceUpdate.
+	ManualInPlaceUpdate []string
+}
+
 // ShootCredentials contains information about the shoot credentials.
 type ShootCredentials struct {
 	// Rotation contains information about the credential rotations.
@@ -183,8 +221,6 @@ type ShootCredentials struct {
 type ShootCredentialsRotation struct {
 	// CertificateAuthorities contains information about the certificate authority credential rotation.
 	CertificateAuthorities *CARotation
-	// Kubeconfig contains information about the kubeconfig credential rotation.
-	Kubeconfig *ShootKubeconfigRotation
 	// SSHKeypair contains information about the ssh-keypair credential rotation.
 	SSHKeypair *ShootSSHKeypairRotation
 	// Observability contains information about the observability credential rotation.
@@ -199,17 +235,20 @@ type ShootCredentialsRotation struct {
 type CARotation struct {
 	// Phase describes the phase of the certificate authority credential rotation.
 	Phase CredentialsRotationPhase
+	// LastCompletionTime is the most recent time when the certificate authority credential rotation was successfully
+	// completed.
+	LastCompletionTime *metav1.Time
 	// LastInitiationTime is the most recent time when the certificate authority credential rotation was initiated.
 	LastInitiationTime *metav1.Time
 	// LastInitiationFinishedTime is the recent time when the certificate authority credential rotation initiation was
 	// completed.
 	LastInitiationFinishedTime *metav1.Time
-	// LastCompletionTime is the most recent time when the certificate authority credential rotation was successfully
-	// completed.
-	LastCompletionTime *metav1.Time
 	// LastCompletionTriggeredTime is the recent time when the certificate authority credential rotation completion was
 	// triggered.
 	LastCompletionTriggeredTime *metav1.Time
+	// PendingWorkersRollouts contains the name of a worker pool and the initiation time of their last rollout due to
+	// credentials rotation.
+	PendingWorkersRollouts []PendingWorkersRollout
 }
 
 // ShootKubeconfigRotation contains information about the kubeconfig credential rotation.
@@ -222,7 +261,7 @@ type ShootKubeconfigRotation struct {
 
 // ShootSSHKeypairRotation contains information about the ssh-keypair credential rotation.
 type ShootSSHKeypairRotation struct {
-	// LastInitiationTime is the most recent time when the certificate authority credential rotation was initiated.
+	// LastInitiationTime is the most recent time when the ssh-keypair credential rotation was initiated.
 	LastInitiationTime *metav1.Time
 	// LastCompletionTime is the most recent time when the ssh-keypair credential rotation was successfully completed.
 	LastCompletionTime *metav1.Time
@@ -240,34 +279,45 @@ type ObservabilityRotation struct {
 type ServiceAccountKeyRotation struct {
 	// Phase describes the phase of the service account key credential rotation.
 	Phase CredentialsRotationPhase
-	// LastInitiationTime is the most recent time when the service account key credential rotation was initiated.
-	LastInitiationTime *metav1.Time
-	// LastInitiationFinishedTime is the recent time when the certificate authority credential rotation initiation was
-	// completed.
-	LastInitiationFinishedTime *metav1.Time
 	// LastCompletionTime is the most recent time when the service account key credential rotation was successfully
 	// completed.
 	LastCompletionTime *metav1.Time
-	// LastCompletionTriggeredTime is the recent time when the certificate authority credential rotation completion was
+	// LastInitiationTime is the most recent time when the service account key credential rotation was initiated.
+	LastInitiationTime *metav1.Time
+	// LastInitiationFinishedTime is the recent time when the service account key credential rotation initiation was
+	// completed.
+	LastInitiationFinishedTime *metav1.Time
+	// LastCompletionTriggeredTime is the recent time when the service account key credential rotation completion was
 	// triggered.
 	LastCompletionTriggeredTime *metav1.Time
+	// PendingWorkersRollouts contains the name of a worker pool and the initiation time of their last rollout due to
+	// credentials rotation.
+	PendingWorkersRollouts []PendingWorkersRollout
 }
 
 // ETCDEncryptionKeyRotation contains information about the ETCD encryption key credential rotation.
 type ETCDEncryptionKeyRotation struct {
 	// Phase describes the phase of the ETCD encryption key credential rotation.
 	Phase CredentialsRotationPhase
-	// LastInitiationTime is the most recent time when the ETCD encryption key credential rotation was initiated.
-	LastInitiationTime *metav1.Time
-	// LastInitiationFinishedTime is the recent time when the certificate authority credential rotation initiation was
-	// completed.
-	LastInitiationFinishedTime *metav1.Time
 	// LastCompletionTime is the most recent time when the ETCD encryption key credential rotation was successfully
 	// completed.
 	LastCompletionTime *metav1.Time
-	// LastCompletionTriggeredTime is the recent time when the certificate authority credential rotation completion was
+	// LastInitiationTime is the most recent time when the ETCD encryption key credential rotation was initiated.
+	LastInitiationTime *metav1.Time
+	// LastInitiationFinishedTime is the recent time when the ETCD encryption key credential rotation initiation was
+	// completed.
+	LastInitiationFinishedTime *metav1.Time
+	// LastCompletionTriggeredTime is the recent time when the ETCD encryption key credential rotation completion was
 	// triggered.
 	LastCompletionTriggeredTime *metav1.Time
+	// AutoCompleteAfterPrepared indicates whether the current ETCD encryption key rotation should be auto completed after the preparation phase has finished.
+	// Such rotation can be triggered by the `rotate-etcd-encryption-key` annotation.
+	// This field is needed while we support two types of key rotations: two-operation and single operation rotation.
+	//
+	// Deprecated: This field will be removed in a future release. The field will be no longer needed with
+	// the removal `rotate-etcd-encryption-key-start` & `rotate-etcd-encryption-key-complete` annotations.
+	// TODO(AleksandarSavchev): Remove this after support for Kubernetes v1.33 is dropped.
+	AutoCompleteAfterPrepared *bool
 }
 
 // CredentialsRotationPhase is a string alias.
@@ -276,6 +326,12 @@ type CredentialsRotationPhase string
 const (
 	// RotationPreparing is a constant for the credentials rotation phase describing that the procedure is being prepared.
 	RotationPreparing CredentialsRotationPhase = "Preparing"
+	// RotationPreparingWithoutWorkersRollout is a constant for the credentials rotation phase describing that the
+	// procedure is being prepared without triggering a worker pool rollout.
+	RotationPreparingWithoutWorkersRollout CredentialsRotationPhase = "PreparingWithoutWorkersRollout"
+	// RotationWaitingForWorkersRollout is a constant for the credentials rotation phase describing that the procedure
+	// was prepared but is still waiting for the workers to roll out.
+	RotationWaitingForWorkersRollout CredentialsRotationPhase = "WaitingForWorkersRollout"
 	// RotationPrepared is a constant for the credentials rotation phase describing that the procedure was prepared.
 	RotationPrepared CredentialsRotationPhase = "Prepared"
 	// RotationCompleting is a constant for the credentials rotation phase describing that the procedure is being
@@ -284,6 +340,15 @@ const (
 	// RotationCompleted is a constant for the credentials rotation phase describing that the procedure was completed.
 	RotationCompleted CredentialsRotationPhase = "Completed"
 )
+
+// PendingWorkersRollout contains the name of a worker pool and the initiation time of their last rollout due to
+// credentials rotation.
+type PendingWorkersRollout struct {
+	// Name is the name of a worker pool.
+	Name string
+	// LastInitiationTime is the most recent time when the credential rotation was initiated.
+	LastInitiationTime *metav1.Time
+}
 
 // ShootAdvertisedAddress contains information for the shoot's Kube API server.
 type ShootAdvertisedAddress struct {
@@ -310,6 +375,7 @@ type Addon struct {
 // KubernetesDashboard describes configuration values for the kubernetes-dashboard addon.
 type KubernetesDashboard struct {
 	Addon
+
 	// AuthenticationMode defines the authentication mode for the kubernetes-dashboard.
 	AuthenticationMode *string
 }
@@ -322,6 +388,7 @@ const (
 // NginxIngress describes configuration values for the nginx-ingress addon.
 type NginxIngress struct {
 	Addon
+
 	// LoadBalancerSourceRanges is list of allowed IP sources for NginxIngress
 	LoadBalancerSourceRanges []string
 	// Config contains custom configuration for the nginx-ingress-controller configuration.
@@ -329,7 +396,7 @@ type NginxIngress struct {
 	Config map[string]string
 	// ExternalTrafficPolicy controls the `.spec.externalTrafficPolicy` value of the load balancer `Service`
 	// exposing the nginx-ingress. Defaults to `Cluster`.
-	ExternalTrafficPolicy *corev1.ServiceExternalTrafficPolicyType
+	ExternalTrafficPolicy *corev1.ServiceExternalTrafficPolicy
 }
 
 // ControlPlane holds information about the general settings for the control plane of a shoot.
@@ -346,17 +413,25 @@ type DNS struct {
 	Domain *string
 	// Providers is a list of DNS providers that shall be enabled for this shoot cluster. Only relevant if
 	// not a default domain is used.
+	//
+	// Deprecated: Configuring multiple DNS providers is deprecated and will be forbidden in a future release.
+	// Please use the DNS extension provider config (e.g. shoot-dns-service) for additional providers.
 	Providers []DNSProvider
 }
 
+// TODO(timuthy): Rework the 'DNSProvider' struct and deprecated fields in the scope of https://github.com/gardener/gardener/issues/9176.
+
 // DNSProvider contains information about a DNS provider.
 type DNSProvider struct {
-	// TODO(timuthy): Remove this field with release v1.87.
-
 	// Domains contains information about which domains shall be included/excluded for this provider.
-	// Deprecated: This field is deprecated and will be removed in Gardener release v1.87.
+	//
+	// Deprecated: This field is deprecated and will be removed in a future release.
+	// Please use the DNS extension provider config (e.g. shoot-dns-service) for additional configuration.
 	Domains *DNSIncludeExclude
 	// Primary indicates that this DNSProvider is used for shoot related domains.
+	//
+	// Deprecated: This field is deprecated and will be removed in a future release.
+	// Please use the DNS extension provider config (e.g. shoot-dns-service) for additional and non-primary providers.
 	Primary *bool
 	// SecretName is a name of a secret containing credentials for the stated domain and the
 	// provider. When not specified, the Gardener will use the cloud provider credentials referenced
@@ -366,10 +441,10 @@ type DNSProvider struct {
 	// Type is the DNS provider type for the Shoot. Only relevant if not the default domain is used for
 	// this shoot.
 	Type *string
-	// TODO(timuthy): Remove this field with release v1.87.
-
 	// Zones contains information about which hosted zones shall be included/excluded for this provider.
-	// Deprecated: This field is deprecated and will be removed in Gardener release v1.87.
+	//
+	// Deprecated: This field is deprecated and will be removed in a future release.
+	// Please use the DNS extension provider config (e.g. shoot-dns-service) for additional configuration.
 	Zones *DNSIncludeExclude
 }
 
@@ -383,24 +458,6 @@ type DNSIncludeExclude struct {
 
 // DefaultDomain is the default value in the Shoot's '.spec.dns.domain' when '.spec.dns.provider' is 'unmanaged'
 const DefaultDomain = "cluster.local"
-
-// Extension contains type and provider information for Shoot extensions.
-type Extension struct {
-	// Type is the type of the extension resource.
-	Type string
-	// ProviderConfig is the configuration passed to extension resource.
-	ProviderConfig *runtime.RawExtension
-	// Disabled allows to disable extensions that were marked as 'globally enabled' by Gardener administrators.
-	Disabled *bool
-}
-
-// NamedResourceReference is a named reference to a resource.
-type NamedResourceReference struct {
-	// Name of the resource reference.
-	Name string
-	// ResourceRef is a reference to a resource.
-	ResourceRef autoscalingv1.CrossVersionObjectReference
-}
 
 // Hibernation contains information whether the Shoot is suspended or not.
 type Hibernation struct {
@@ -425,9 +482,6 @@ type HibernationSchedule struct {
 
 // Kubernetes contains the version and configuration variables for the Shoot control plane.
 type Kubernetes struct {
-	// AllowPrivilegedContainers indicates whether privileged containers are allowed in the Shoot.
-	// Defaults to true for Kubernetes versions below v1.25. Unusable for Kubernetes versions v1.25 and higher.
-	AllowPrivilegedContainers *bool
 	// ClusterAutoscaler contains the configuration flags for the Kubernetes cluster autoscaler.
 	ClusterAutoscaler *ClusterAutoscaler
 	// KubeAPIServer contains configuration settings for the kube-apiserver.
@@ -450,10 +504,22 @@ type Kubernetes struct {
 	Version string
 	// VerticalPodAutoscaler contains the configuration flags for the Kubernetes vertical pod autoscaler.
 	VerticalPodAutoscaler *VerticalPodAutoscaler
-	// EnableStaticTokenKubeconfig indicates whether static token kubeconfig secret will be created for the Shoot cluster.
-	// Defaults to true for Shoots with Kubernetes versions < 1.26. Defaults to false for Shoots with Kubernetes versions >= 1.26.
-	// Starting Kubernetes 1.27 the field will be locked to false.
-	EnableStaticTokenKubeconfig *bool
+	// ETCD contains configuration for etcds of the shoot cluster.
+	ETCD *ETCD
+}
+
+// ETCD contains configuration for etcds of the shoot cluster.
+type ETCD struct {
+	// Main contains configuration for the main etcd.
+	Main *ETCDConfig
+	// Events contains configuration for the events etcd.
+	Events *ETCDConfig
+}
+
+// ETCDConfig contains etcd configuration.
+type ETCDConfig struct {
+	// Autoscaling contains auto-scaling configuration options for etcd.
+	Autoscaling *ControlPlaneAutoscaling
 }
 
 // ClusterAutoscaler contains the configuration flags for the Kubernetes cluster autoscaler.
@@ -477,12 +543,33 @@ type ClusterAutoscaler struct {
 	MaxNodeProvisionTime *metav1.Duration
 	// MaxGracefulTerminationSeconds is the number of seconds CA waits for pod termination when trying to scale down a node (default: 600).
 	MaxGracefulTerminationSeconds *int32
+	// StartupTaints specifies a list of taint keys to ignore in node templates when considering to scale a node group.
+	// Cluster Autoscaler treats nodes tainted with startup taints as unready, but taken into account during scale up logic, assuming they will become ready shortly.
+	StartupTaints []string
+	// StatusTaints specifies a list of taint keys to ignore in node templates when considering to scale a node group.
+	// Cluster Autoscaler internally treats nodes tainted with status taints as ready, but filtered out during scale up logic.
+	StatusTaints []string
 	// IgnoreTaints specifies a list of taint keys to ignore in node templates when considering to scale a node group.
+	// Ignore taints are deprecated as of K8S 1.29 and treated as startup taints.
 	IgnoreTaints []string
 	// NewPodScaleUpDelay specifies how long CA should ignore newly created pods before they have to be considered for scale-up.
 	NewPodScaleUpDelay *metav1.Duration
-	// MaxEmptyBulkDelete specifies the maximum number of empty nodes that can be deleted at the same time (default: 10).
+	// MaxEmptyBulkDelete specifies the maximum number of empty nodes that can be deleted at the same time (default: MaxScaleDownParallelism when that is set).
+	//
+	// Deprecated: This field is deprecated. Setting this field will be forbidden starting from Kubernetes 1.33 and will be removed once gardener drops support for kubernetes v1.32.
+	// This cluster-autoscaler field is deprecated upstream, use --max-scale-down-parallelism instead.
+	// TODO(Kostov6): Drop this field after support for Kubernetes 1.32 is dropped.
 	MaxEmptyBulkDelete *int32
+	// MaxScaleDownParallelism specifies the maximum number of nodes (both empty and needing drain) that can be deleted in parallel.
+	// Default: 10 or MaxEmptyBulkDelete when that is set
+	MaxScaleDownParallelism *int32
+	// MaxDrainParallelism specifies the maximum number of nodes needing drain, that can be drained and deleted in parallel.
+	// Default: 1
+	MaxDrainParallelism *int32
+	// IgnoreDaemonsetsUtilization allows CA to ignore DaemonSet pods when calculating resource utilization for scaling down.
+	IgnoreDaemonsetsUtilization *bool
+	// Verbosity allows CA to modify its log level.
+	Verbosity *int32
 }
 
 // ExpanderMode is type used for Expander values
@@ -528,9 +615,52 @@ type VerticalPodAutoscaler struct {
 	UpdaterInterval *metav1.Duration
 	// RecommenderInterval is the interval how often metrics should be fetched (default: 1m0s).
 	RecommenderInterval *metav1.Duration
+	// TargetCPUPercentile is the usage percentile that will be used as a base for CPU target recommendation.
+	// Doesn't affect CPU lower bound, CPU upper bound nor memory recommendations.
+	// (default: 0.9)
+	TargetCPUPercentile *float64
+	// RecommendationLowerBoundCPUPercentile is the usage percentile that will be used for the lower bound on CPU recommendation.
+	// (default: 0.5)
+	RecommendationLowerBoundCPUPercentile *float64
+	// RecommendationUpperBoundCPUPercentile is the usage percentile that will be used for the upper bound on CPU recommendation.
+	// (default: 0.95)
+	RecommendationUpperBoundCPUPercentile *float64
+	// TargetMemoryPercentile is the usage percentile that will be used as a base for memory target recommendation.
+	// Doesn't affect memory lower bound nor memory upper bound.
+	// (default: 0.9)
+	TargetMemoryPercentile *float64
+	// RecommendationLowerBoundMemoryPercentile is the usage percentile that will be used for the lower bound on memory recommendation.
+	// (default: 0.5)
+	RecommendationLowerBoundMemoryPercentile *float64
+	// RecommendationUpperBoundMemoryPercentile is the usage percentile that will be used for the upper bound on memory recommendation.
+	// (default: 0.95)
+	RecommendationUpperBoundMemoryPercentile *float64
+	// CPUHistogramDecayHalfLife is the amount of time it takes a historical CPU usage sample to lose half of its weight.
+	// (default: 24h)
+	CPUHistogramDecayHalfLife *metav1.Duration
+	// MemoryHistogramDecayHalfLife is the amount of time it takes a historical memory usage sample to lose half of its weight.
+	// (default: 24h)
+	MemoryHistogramDecayHalfLife *metav1.Duration
+	// MemoryAggregationInterval is the length of a single interval, for which the peak memory usage is computed.
+	// (default: 24h)
+	MemoryAggregationInterval *metav1.Duration
+	// MemoryAggregationIntervalCount is the number of consecutive memory-aggregation-intervals which make up the
+	// MemoryAggregationWindowLength which in turn is the period for memory usage aggregation by VPA. In other words,
+	// `MemoryAggregationWindowLength = memory-aggregation-interval * memory-aggregation-interval-count`.
+	// (default: 8)
+	MemoryAggregationIntervalCount *int64
+	// FeatureGates contains information about enabled feature gates.
+	FeatureGates map[string]bool
+	// MaxAllowed specifies the global maximum allowed (maximum amount of resources) that vpa-recommender can recommend for a container.
+	// The VerticalPodAutoscaler-level maximum allowed takes precedence over the global maximum allowed.
+	// For more information, see https://github.com/kubernetes/autoscaler/blob/master/vertical-pod-autoscaler/docs/examples.md#specifying-global-maximum-allowed-resources-to-prevent-pods-from-being-unschedulable.
+	MaxAllowed corev1.ResourceList
 }
 
 // KubernetesConfig contains common configuration fields for the control plane components.
+//
+// This is a legacy type that should not be used in new API fields or resources.
+// Instead of embedding this type, consider using inline map for feature gates definitions.
 type KubernetesConfig struct {
 	// FeatureGates contains information about enabled feature gates.
 	FeatureGates map[string]bool
@@ -539,6 +669,7 @@ type KubernetesConfig struct {
 // KubeAPIServerConfig contains configuration settings for the kube-apiserver.
 type KubeAPIServerConfig struct {
 	KubernetesConfig
+
 	// AdmissionPlugins contains the list of user-defined admission plugins (additional to those managed by Gardener), and, if desired, the corresponding
 	// configuration.
 	AdmissionPlugins []AdmissionPlugin
@@ -549,6 +680,11 @@ type KubeAPIServerConfig struct {
 	// AuditConfig contains configuration settings for the audit of the kube-apiserver.
 	AuditConfig *AuditConfig
 	// OIDCConfig contains configuration settings for the OIDC provider.
+	//
+	// Deprecated: This field is deprecated and will be forbidden starting from Kubernetes 1.32.
+	// Please configure and use structured authentication instead of oidc flags.
+	// For more information check https://github.com/gardener/gardener/issues/9858
+	// TODO(AleksandarSavchev): Drop this field after support for Kubernetes 1.31 is dropped.
 	OIDCConfig *OIDCConfig
 	// RuntimeConfig contains information about enabled or disabled APIs.
 	RuntimeConfig map[string]bool
@@ -568,6 +704,11 @@ type KubeAPIServerConfig struct {
 	// EnableAnonymousAuthentication defines whether anonymous requests to the secure port
 	// of the API server should be allowed (flag `--anonymous-auth`).
 	// See: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/
+	//
+	// Deprecated: This field is deprecated and will be removed in a future release.
+	// Please use anonymous authentication configuration instead.
+	// For more information see: https://kubernetes.io/docs/reference/access-authn-authz/authentication/#anonymous-authenticator-configuration
+	// TODO(marc1404): Forbid this field when the feature gate AnonymousAuthConfigurableEndpoints has graduated.
 	EnableAnonymousAuthentication *bool
 	// EventTTL controls the amount of time to retain events.
 	EventTTL *metav1.Duration
@@ -581,6 +722,20 @@ type KubeAPIServerConfig struct {
 	// that is added by default to every pod that does not already have such a toleration (flag `--default-unreachable-toleration-seconds`).
 	// The field has effect only when the `DefaultTolerationSeconds` admission plugin is enabled.
 	DefaultUnreachableTolerationSeconds *int64
+	// EncryptionConfig contains customizable encryption configuration of the API server.
+	EncryptionConfig *EncryptionConfig
+	// StructuredAuthentication contains configuration settings for structured authentication for the kube-apiserver.
+	StructuredAuthentication *StructuredAuthentication
+	// StructuredAuthorization contains configuration settings for structured authorization for the kube-apiserver.
+	StructuredAuthorization *StructuredAuthorization
+	// Autoscaling contains auto-scaling configuration options for the kube-apiserver.
+	Autoscaling *ControlPlaneAutoscaling
+}
+
+// ControlPlaneAutoscaling contains auto-scaling configuration options for control-plane components.
+type ControlPlaneAutoscaling struct {
+	// MinAllowed configures the minimum allowed resource requests for vertical pod autoscaling.
+	MinAllowed corev1.ResourceList
 }
 
 // APIServerLogging contains configuration for the logs level and http access logs
@@ -599,6 +754,15 @@ type APIServerRequests struct {
 	// MaxMutatingInflight is the maximum number of mutating requests in flight at a given time. When the server
 	// exceeds this, it rejects requests.
 	MaxMutatingInflight *int32
+}
+
+// EncryptionConfig contains customizable encryption configuration of the API server.
+type EncryptionConfig struct {
+	// Resources contains the list of resources that shall be encrypted in addition to secrets.
+	// Each item is a Kubernetes resource name in plural (resource or resource.group) that should be encrypted.
+	// Wildcards are not supported for now.
+	// See https://github.com/gardener/gardener/blob/master/docs/usage/security/etcd_encryption_config.md for more details.
+	Resources []string
 }
 
 // ServiceAccountConfig is the kube-apiserver configuration for service accounts.
@@ -636,20 +800,48 @@ type AuditPolicy struct {
 	ConfigMapRef *corev1.ObjectReference
 }
 
+// StructuredAuthentication contains authentication config for kube-apiserver.
+type StructuredAuthentication struct {
+	// ConfigMapName is the name of the ConfigMap in the project namespace
+	// which contains AuthenticationConfiguration for the kube-apiserver.
+	ConfigMapName string
+}
+
+// StructuredAuthorization contains authorization config for kube-apiserver.
+type StructuredAuthorization struct {
+	// ConfigMapName is the name of the ConfigMap in the project namespace which contains AuthorizationConfiguration for
+	// the kube-apiserver.
+	ConfigMapName string
+	// Kubeconfigs is a list of references for kubeconfigs for the authorization webhooks.
+	Kubeconfigs []AuthorizerKubeconfigReference
+}
+
+// AuthorizerKubeconfigReference is a reference for a kubeconfig for a authorization webhook.
+type AuthorizerKubeconfigReference struct {
+	// AuthorizerName is the name of a webhook authorizer.
+	AuthorizerName string
+	// SecretName is the name of a secret containing the kubeconfig.
+	SecretName string
+}
+
 // OIDCConfig contains configuration settings for the OIDC provider.
 // Note: Descriptions were taken from the Kubernetes documentation.
 type OIDCConfig struct {
 	// If set, the OpenID server's certificate will be verified by one of the authorities in the oidc-ca-file, otherwise the host's root CA set will be used.
 	CABundle *string
 	// ClientAuthentication can optionally contain client configuration used for kubeconfig generation.
+	//
+	// Deprecated: This field has no implemented use and will be forbidden starting from Kubernetes 1.31.
+	// It's use was planned for generating OIDC kubeconfig https://github.com/gardener/gardener/issues/1433
+	// TODO(AleksandarSavchev): Drop this field after support for Kubernetes 1.30 is dropped.
 	ClientAuthentication *OpenIDConnectClientAuthentication
-	// The client ID for the OpenID Connect client, must be set if oidc-issuer-url is set.
+	// The client ID for the OpenID Connect client, must be set.
 	ClientID *string
 	// If provided, the name of a custom OpenID Connect claim for specifying user groups. The claim value is expected to be a string or array of strings. This flag is experimental, please see the authentication documentation for further details.
 	GroupsClaim *string
 	// If provided, all groups will be prefixed with this value to prevent conflicts with other authentication strategies.
 	GroupsPrefix *string
-	// The URL of the OpenID issuer, only HTTPS scheme will be accepted. If set, it will be used to verify the OIDC JSON Web Token (JWT).
+	// The URL of the OpenID issuer, only HTTPS scheme will be accepted. Used to verify the OIDC JSON Web Token (JWT).
 	IssuerURL *string
 	// key=value pairs that describes a required claim in the ID Token. If set, the claim is verified to be present in the ID Token with a matching value.
 	RequiredClaims map[string]string
@@ -709,6 +901,7 @@ type ResourceWatchCacheSize struct {
 // KubeControllerManagerConfig contains configuration settings for the kube-controller-manager.
 type KubeControllerManagerConfig struct {
 	KubernetesConfig
+
 	// HorizontalPodAutoscalerConfig contains horizontal pod autoscaler configuration settings for the kube-controller-manager.
 	HorizontalPodAutoscalerConfig *HorizontalPodAutoscalerConfig
 	// NodeCIDRMaskSize defines the mask size for node cidr in cluster (default is 24). This field is immutable.
@@ -717,10 +910,12 @@ type KubeControllerManagerConfig struct {
 	//
 	// Deprecated: The corresponding kube-controller-manager flag `--pod-eviction-timeout` is deprecated
 	// in favor of the kube-apiserver flags `--default-not-ready-toleration-seconds` and `--default-unreachable-toleration-seconds`.
-	// The `--pod-eviction-timeout` flag does not have effect when the taint besed eviction is enabled. The taint
+	// The `--pod-eviction-timeout` flag does not have effect when the taint based eviction is enabled. The taint
 	// based eviction is beta (enabled by default) since Kubernetes 1.13 and GA since Kubernetes 1.18. Hence,
 	// instead of setting this field, set the `spec.kubernetes.kubeAPIServer.defaultNotReadyTolerationSeconds` and
-	// `spec.kubernetes.kubeAPIServer.defaultUnreachableTolerationSeconds`.
+	// `spec.kubernetes.kubeAPIServer.defaultUnreachableTolerationSeconds`. Setting this field is forbidden starting
+	// from Kubernetes 1.33.
+	// TODO(plkokanov): Drop this field after support for Kubernetes 1.32 is dropped.
 	PodEvictionTimeout *metav1.Duration
 	// NodeMonitorGracePeriod defines the grace period before an unresponsive node is marked unhealthy.
 	NodeMonitorGracePeriod *metav1.Duration
@@ -744,6 +939,7 @@ type HorizontalPodAutoscalerConfig struct {
 // KubeSchedulerConfig contains configuration settings for the kube-scheduler.
 type KubeSchedulerConfig struct {
 	KubernetesConfig
+
 	// KubeMaxPDVols allows to configure the `KUBE_MAX_PD_VOLS` environment variable for the kube-scheduler.
 	// Please find more information here: https://kubernetes.io/docs/concepts/storage/storage-limits/#custom-limits
 	// Note that using this field is considered alpha-/experimental-level and is on your own risk. You should be aware
@@ -770,6 +966,7 @@ const (
 // KubeProxyConfig contains configuration settings for the kube-proxy.
 type KubeProxyConfig struct {
 	KubernetesConfig
+
 	// Mode specifies which proxy mode to use.
 	// defaults to IPTables.
 	Mode *ProxyMode
@@ -797,6 +994,7 @@ const (
 // KubeletConfig contains configuration settings for the kubelet.
 type KubeletConfig struct {
 	KubernetesConfig
+
 	// ContainerLogMaxSize defines the maximum size of the container log file before it is rotated. For example: "5Mi" or "256Ki".
 	ContainerLogMaxSize *resource.Quantity
 	// ContainerLogMaxFiles is the maximum number of container log files that can be present for a container.
@@ -843,9 +1041,6 @@ type KubeletConfig struct {
 	MaxPods *int32
 	// PodPIDsLimit is the maximum number of process IDs per pod allowed by the kubelet.
 	PodPIDsLimit *int64
-	// ImagePullProgressDeadline describes the time limit under which if no pulling progress is made, the image pulling will be cancelled.
-	// Default: 1m
-	ImagePullProgressDeadline *metav1.Duration
 	// FailSwapOn makes the Kubelet fail to start if swap is enabled on the node. (default true).
 	FailSwapOn *bool
 	// KubeReserved is the configuration for resources reserved for kubernetes node components (mainly kubelet and container runtime).
@@ -854,7 +1049,15 @@ type KubeletConfig struct {
 	KubeReserved *KubeletConfigReserved
 	// SystemReserved is the configuration for resources reserved for system processes not managed by kubernetes (e.g. journald).
 	// When updating these values, be aware that cgroup resizes may not succeed on active worker nodes. Look for the NodeAllocatableEnforced event to determine if the configuration was applied.
+	//
+	// Deprecated: Separately configuring resource reservations for system processes is deprecated in Gardener and will be forbidden starting from Kubernetes 1.31.
+	// Please merge existing resource reservations into the kubeReserved field.
+	// TODO(MichaelEischer): Drop this field after support for Kubernetes 1.30 is dropped.
 	SystemReserved *KubeletConfigReserved
+	// ImageMinimumGCAge is the minimum age of an unused image before it can be garbage collected.
+	ImageMinimumGCAge *metav1.Duration
+	// ImageMaximumGCAge is the maximum age of an unused image before it can be garbage collected.
+	ImageMaximumGCAge *metav1.Duration
 	// ImageGCHighThresholdPercent describes the percent of the disk usage which triggers image garbage collection.
 	ImageGCHighThresholdPercent *int32
 	// ImageGCLowThresholdPercent describes the percent of the disk to which garbage collection attempts to free.
@@ -869,20 +1072,21 @@ type KubeletConfig struct {
 	// Only used if registryPullQPS is greater than 0.
 	RegistryBurst *int32
 	// SeccompDefault enables the use of `RuntimeDefault` as the default seccomp profile for all workloads.
-	// This requires the corresponding SeccompDefault feature gate to be enabled as well.
-	// This field is only available for Kubernetes v1.25 or later.
 	SeccompDefault *bool
 	// ProtectKernelDefaults ensures that the kernel tunables are equal to the kubelet defaults.
-	// Defaults to true for Kubernetes v1.26 or later.
+	// Defaults to true.
 	ProtectKernelDefaults *bool
 	// StreamingConnectionIdleTimeout is the maximum time a streaming connection can be idle before the connection is automatically closed.
 	// This field cannot be set lower than "30s" or greater than "4h".
-	// Default:
-	//  "4h" for Kubernetes < v1.26.
-	//  "5m" for Kubernetes >= v1.26.
+	// Default: "5m".
 	StreamingConnectionIdleTimeout *metav1.Duration
 	// MemorySwap configures swap memory available to container workloads.
 	MemorySwap *MemorySwapConfiguration
+	// MaxParallelImagePulls describes the maximum number of image pulls in parallel. The value must be a positive number.
+	// This field cannot be set if SerializeImagePulls (pull one image at a time) is set to true.
+	// Setting it to nil means no limit.
+	// Default: nil
+	MaxParallelImagePulls *int32
 }
 
 // KubeletConfigEviction contains kubelet eviction thresholds supporting either a resource.Quantity or a percentage based value.
@@ -943,11 +1147,15 @@ type KubeletConfigReserved struct {
 type SwapBehavior string
 
 const (
-	// LimitedSwap is a constant for the kubelet's swap behavior limitting the amount of swap usable for Kubernetes workloads. Workloads on the node not managed by Kubernetes can still swap.
+	// NoSwap is a constant for the kubelet's swap behavior restricting Kubernetes workloads to not use swap.
+	// Only available for Kubernetes versions >= v1.30.
+	NoSwap SwapBehavior = "NoSwap"
+	// LimitedSwap is a constant for the kubelet's swap behavior limiting the amount of swap usable for Kubernetes workloads. Workloads on the node not managed by Kubernetes can still swap.
 	// - cgroupsv1 host: Kubernetes workloads can use any combination of memory and swap, up to the pod's memory limit
 	// - cgroupsv2 host: swap is managed independently from memory. Kubernetes workloads cannot use swap memory.
 	LimitedSwap SwapBehavior = "LimitedSwap"
 	// UnlimitedSwap is a constant for the kubelet's swap behavior enabling Kubernetes workloads to use as much swap memory as required, up to the system limit (not limited by pod or container memory limits).
+	// Only available for Kubernetes versions < v1.30.
 	UnlimitedSwap SwapBehavior = "UnlimitedSwap"
 )
 
@@ -968,12 +1176,12 @@ type Networking struct {
 	// Pods is the CIDR of the pod network. This field is immutable.
 	Pods *string
 	// Nodes is the CIDR of the entire node network.
-	// This field is immutable if the feature gate MutableShootSpecNetworkingNodes is disabled.
+	// This field is mutable.
 	Nodes *string
 	// Services is the CIDR of the service network. This field is immutable.
 	Services *string
-	// IPFamilies specifies the IP protocol versions to use for shoot networking. This field is immutable.
-	// See https://github.com/gardener/gardener/blob/master/docs/usage/ipv6.md.
+	// IPFamilies specifies the IP protocol versions to use for shoot networking.
+	// See https://github.com/gardener/gardener/blob/master/docs/development/ipv6.md.
 	// Defaults to ["IPv4"].
 	IPFamilies []IPFamily
 }
@@ -1077,9 +1285,13 @@ type Worker struct {
 	Minimum int32
 	// MaxSurge is maximum number of machines that are created during an update.
 	// This value is divided by the number of configured zones for a fair distribution.
+	// Defaults to 0 in case of an in-place update.
+	// Defaults to 1 in case of a rolling update.
 	MaxSurge *intstr.IntOrString
 	// MaxUnavailable is the maximum number of machines that can be unavailable during an update.
 	// This value is divided by the number of configured zones for a fair distribution.
+	// Defaults to 1 in case of an in-place update.
+	// Defaults to 0 in case of a rolling update.
 	MaxUnavailable *intstr.IntOrString
 	// ProviderConfig is the provider-specific configuration for this worker pool.
 	ProviderConfig *runtime.RawExtension
@@ -1100,6 +1312,51 @@ type Worker struct {
 	MachineControllerManagerSettings *MachineControllerManagerSettings
 	// Sysctls is a map of kernel settings to apply on all machines in this worker pool.
 	Sysctls map[string]string
+	// ClusterAutoscaler contains the cluster autoscaler configurations for the worker pool.
+	ClusterAutoscaler *ClusterAutoscalerOptions
+	// Priority (or weight) is the importance by which this worker pool will be scaled by cluster autoscaling.
+	Priority *int32
+	// UpdateStrategy specifies the machine update strategy for the worker pool.
+	UpdateStrategy *MachineUpdateStrategy
+	// ControlPlane specifies that the shoot cluster control plane components should be running in this worker pool.
+	// This is only relevant for autonomous shoot clusters.
+	ControlPlane *WorkerControlPlane
+}
+
+// WorkerControlPlane specifies that the shoot cluster control plane components should be running in this worker pool.
+type WorkerControlPlane struct {
+	// Backup holds the object store configuration for the backups of shoot (currently only etcd).
+	// If it is not specified, then there won't be any backups taken.
+	Backup *Backup
+}
+
+// MachineUpdateStrategy specifies the machine update strategy for the worker pool.
+type MachineUpdateStrategy string
+
+const (
+	// AutoRollingUpdate represents a machine update strategy where nodes are replaced during the update process.
+	// This approach involves draining the existing node, deleting it, and creating a new node to replace it.
+	AutoRollingUpdate MachineUpdateStrategy = "AutoRollingUpdate"
+	// AutoInPlaceUpdate represents a machine update strategy where updates are applied directly to the existing nodes without replacing them.
+	// In this approach, nodes are selected automatically by the machine-controller-manager.
+	AutoInPlaceUpdate MachineUpdateStrategy = "AutoInPlaceUpdate"
+	// ManualInPlaceUpdate represents a machine update strategy where updates are applied directly to the existing nodes without replacing them.
+	// In this approach, nodes are selected manually by the user.
+	ManualInPlaceUpdate MachineUpdateStrategy = "ManualInPlaceUpdate"
+)
+
+// ClusterAutoscalerOptions contains the cluster autoscaler configurations for a worker pool.
+type ClusterAutoscalerOptions struct {
+	// ScaleDownUtilizationThreshold defines the threshold in fraction (0.0 - 1.0) under which a node is being removed.
+	ScaleDownUtilizationThreshold *float64
+	// ScaleDownGpuUtilizationThreshold defines the threshold in fraction (0.0 - 1.0) of gpu resources under which a node is being removed.
+	ScaleDownGpuUtilizationThreshold *float64
+	// ScaleDownUnneededTime defines how long a node should be unneeded before it is eligible for scale down.
+	ScaleDownUnneededTime *metav1.Duration
+	// ScaleDownUnreadyTime defines how long an unready node should be unneeded before it is eligible for scale down.
+	ScaleDownUnreadyTime *metav1.Duration
+	// MaxNodeProvisionTime defines how long CA waits for node to be provisioned.
+	MaxNodeProvisionTime *metav1.Duration
 }
 
 // MachineControllerManagerSettings contains configurations for different worker-pools. Eg. MachineDrainTimeout, MachineHealthTimeout.
@@ -1114,6 +1371,11 @@ type MachineControllerManagerSettings struct {
 	MaxEvictRetries *int32
 	// NodeConditions are the set of conditions if set to true for the period of MachineHealthTimeout, machine will be declared failed.
 	NodeConditions []string
+	// MachineInPlaceUpdateTimeout is the timeout after which an in-place update is declared as failed.
+	MachineInPlaceUpdateTimeout *metav1.Duration
+	// DisableHealthTimeout if set to true, health timeout will be ignored, leading to machine never being declared as failed.
+	// This is intended to be used only for in-place updates.
+	DisableHealthTimeout *bool
 }
 
 // WorkerSystemComponents contains configuration for system components related to this worker pool
@@ -1159,7 +1421,7 @@ type ShootMachineImage struct {
 
 // Volume contains information about the volume type and size.
 type Volume struct {
-	// Name of the volume to make it referencable.
+	// Name of the volume to make it referenceable.
 	Name *string
 	// Type is the type of the volume.
 	Type *string
@@ -1171,7 +1433,7 @@ type Volume struct {
 
 // DataVolume contains information about a data volume.
 type DataVolume struct {
-	// Name of the volume to make it referencable.
+	// Name of the volume to make it referenceable.
 	Name string
 	// Type is the type of the volume.
 	Type *string
@@ -1195,8 +1457,6 @@ type CRIName string
 const (
 	// CRINameContainerD is a constant for ContainerD CRI name.
 	CRINameContainerD CRIName = "containerd"
-	// CRINameDocker is a constant for Docker CRI name.
-	CRINameDocker CRIName = "docker"
 )
 
 // ContainerRuntime contains information about worker's available container runtime
@@ -1279,7 +1539,7 @@ type NodeLocalDNS struct {
 	// DisableForwardToUpstreamDNS indicates whether requests from node local DNS to upstream DNS should be disabled.
 	// Default, if unspecified, is to forward requests for external domains to upstream DNS
 	// +optional
-	DisableForwardToUpstreamDNS *bool `json:"disableForwardToUpstreamDNS,omitempty" protobuf:"varint,4,opt,name=disableForwardToUpstreamDNS"`
+	DisableForwardToUpstreamDNS *bool
 }
 
 const (

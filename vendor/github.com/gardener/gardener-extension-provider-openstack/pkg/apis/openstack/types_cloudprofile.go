@@ -1,16 +1,6 @@
-// Copyright (c) 2019 SAP SE or an SAP affiliate company. All rights reserved. This file is licensed under the Apache Software License, v. 2 except as noted otherwise in the LICENSE file
+// SPDX-FileCopyrightText: SAP SE or an SAP affiliate company and Gardener contributors
 //
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//      http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// SPDX-License-Identifier: Apache-2.0
 
 package openstack
 
@@ -57,6 +47,7 @@ type CloudProfileConfig struct {
 	// NodeVolumeAttachLimit specifies how many volumes can be attached to a node.
 	NodeVolumeAttachLimit *int32
 	// UseOctavia specifies whether the OpenStack Octavia network load balancing is used.
+	// Deprecated: This field will be removed in future release.
 	UseOctavia *bool
 	// UseSNAT specifies whether S-NAT is supposed to be used for the Gardener managed OpenStack router.
 	UseSNAT *bool
@@ -198,6 +189,9 @@ type RegionIDMapping struct {
 	Name string
 	// ID is the ID for the machine image in the given region.
 	ID string
+	// Architecture is the CPU architecture of the machine image
+	// +optional
+	Architecture *string
 }
 
 // StorageClassDefinition is a definition of a storageClass

@@ -21,17 +21,18 @@ type InstanceIPv4Response struct {
 
 // InstanceIP represents an Instance IP with additional DNS and networking details
 type InstanceIP struct {
-	Address    string             `json:"address"`
-	Gateway    string             `json:"gateway"`
-	SubnetMask string             `json:"subnet_mask"`
-	Prefix     int                `json:"prefix"`
-	Type       InstanceIPType     `json:"type"`
-	Public     bool               `json:"public"`
-	RDNS       string             `json:"rdns"`
-	LinodeID   int                `json:"linode_id"`
-	Region     string             `json:"region"`
-	VPCNAT1To1 *InstanceIPNAT1To1 `json:"vpc_nat_1_1"`
-	Reserved   bool               `json:"reserved"`
+	Address     string             `json:"address"`
+	Gateway     string             `json:"gateway"`
+	SubnetMask  string             `json:"subnet_mask"`
+	Prefix      int                `json:"prefix"`
+	Type        InstanceIPType     `json:"type"`
+	Public      bool               `json:"public"`
+	RDNS        string             `json:"rdns"`
+	LinodeID    int                `json:"linode_id"`
+	InterfaceID *int               `json:"interface_id"`
+	Region      string             `json:"region"`
+	VPCNAT1To1  *InstanceIPNAT1To1 `json:"vpc_nat_1_1"`
+	Reserved    bool               `json:"reserved"`
 }
 
 // VPCIP represents a private IP address in a VPC subnet with additional networking details
@@ -47,8 +48,21 @@ type VPCIP struct {
 	NAT1To1      *string `json:"nat_1_1"`
 	VPCID        int     `json:"vpc_id"`
 	SubnetID     int     `json:"subnet_id"`
-	ConfigID     int     `json:"config_id"`
 	InterfaceID  int     `json:"interface_id"`
+
+	// NOTE: IPv6 VPCs may not currently be available to all users.
+	IPv6Range     *string            `json:"ipv6_range"`
+	IPv6IsPublic  *bool              `json:"ipv6_is_public"`
+	IPv6Addresses []VPCIPIPv6Address `json:"ipv6_addresses"`
+
+	// The type of this field will be made a pointer in the next major release of linodego.
+	ConfigID int `json:"config_id"`
+}
+
+// VPCIPIPv6Address represents a single IPv6 address under a VPCIP.
+// NOTE: IPv6 VPCs may not currently be available to all users.
+type VPCIPIPv6Address struct {
+	SLAACAddress string `json:"slaac_address"`
 }
 
 // InstanceIPv6Response contains the IPv6 addresses and ranges for an Instance
@@ -99,23 +113,13 @@ const (
 // GetInstanceIPAddresses gets the IPAddresses for a Linode instance
 func (c *Client) GetInstanceIPAddresses(ctx context.Context, linodeID int) (*InstanceIPAddressResponse, error) {
 	e := formatAPIPath("linode/instances/%d/ips", linodeID)
-	response, err := doGETRequest[InstanceIPAddressResponse](ctx, c, e)
-	if err != nil {
-		return nil, err
-	}
-
-	return response, nil
+	return doGETRequest[InstanceIPAddressResponse](ctx, c, e)
 }
 
 // GetInstanceIPAddress gets the IPAddress for a Linode instance matching a supplied IP address
 func (c *Client) GetInstanceIPAddress(ctx context.Context, linodeID int, ipaddress string) (*InstanceIP, error) {
 	e := formatAPIPath("linode/instances/%d/ips/%s", linodeID, ipaddress)
-	response, err := doGETRequest[InstanceIP](ctx, c, e)
-	if err != nil {
-		return nil, err
-	}
-
-	return response, nil
+	return doGETRequest[InstanceIP](ctx, c, e)
 }
 
 // AddInstanceIPAddress adds a public or private IP to a Linode instance
@@ -126,37 +130,23 @@ func (c *Client) AddInstanceIPAddress(ctx context.Context, linodeID int, public 
 	}{"ipv4", public}
 
 	e := formatAPIPath("linode/instances/%d/ips", linodeID)
-	response, err := doPOSTRequest[InstanceIP](ctx, c, e, instanceipRequest)
-	if err != nil {
-		return nil, err
-	}
 
-	return response, nil
+	return doPOSTRequest[InstanceIP](ctx, c, e, instanceipRequest)
 }
 
 // UpdateInstanceIPAddress updates the IPAddress with the specified instance id and IP address
 func (c *Client) UpdateInstanceIPAddress(ctx context.Context, linodeID int, ipAddress string, opts IPAddressUpdateOptions) (*InstanceIP, error) {
 	e := formatAPIPath("linode/instances/%d/ips/%s", linodeID, ipAddress)
-	response, err := doPUTRequest[InstanceIP](ctx, c, e, opts)
-	if err != nil {
-		return nil, err
-	}
-
-	return response, nil
+	return doPUTRequest[InstanceIP](ctx, c, e, opts)
 }
 
 func (c *Client) DeleteInstanceIPAddress(ctx context.Context, linodeID int, ipAddress string) error {
 	e := formatAPIPath("linode/instances/%d/ips/%s", linodeID, ipAddress)
-	err := doDELETERequest(ctx, c, e)
-	return err
+	return doDELETERequest(ctx, c, e)
 }
 
-// Function to add additional reserved IPV4 addresses to an existing linode
+// AssignInstanceReservedIP adds additional reserved IPV4 addresses to an existing linode
 func (c *Client) AssignInstanceReservedIP(ctx context.Context, linodeID int, opts InstanceReserveIPOptions) (*InstanceIP, error) {
 	endpoint := formatAPIPath("linode/instances/%d/ips", linodeID)
-	response, err := doPOSTRequest[InstanceIP](ctx, c, endpoint, opts)
-	if err != nil {
-		return nil, err
-	}
-	return response, nil
+	return doPOSTRequest[InstanceIP](ctx, c, endpoint, opts)
 }

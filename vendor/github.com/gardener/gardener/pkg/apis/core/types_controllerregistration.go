@@ -1,16 +1,6 @@
-// Copyright 2018 SAP SE or an SAP affiliate company. All rights reserved. This file is licensed under the Apache Software License, v. 2 except as noted otherwise in the LICENSE file
+// SPDX-FileCopyrightText: SAP SE or an SAP affiliate company and Gardener contributors
 //
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//      http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// SPDX-License-Identifier: Apache-2.0
 
 package core
 
@@ -27,6 +17,7 @@ type ControllerRegistration struct {
 	metav1.TypeMeta
 	// Standard object metadata.
 	metav1.ObjectMeta
+
 	// Spec contains the specification of this registration.
 	// If the object's deletion timestamp is set, this field is immutable.
 	Spec ControllerRegistrationSpec
@@ -39,6 +30,7 @@ type ControllerRegistrationList struct {
 	metav1.TypeMeta
 	// Standard list object metadata.
 	metav1.ListMeta
+
 	// Items is the list of ControllerRegistrations.
 	Items []ControllerRegistration
 }
@@ -52,6 +44,16 @@ type ControllerRegistrationSpec struct {
 	Deployment *ControllerRegistrationDeployment
 }
 
+// ClusterType defines the type of cluster.
+type ClusterType string
+
+const (
+	// ClusterTypeShoot represents the shoot cluster type.
+	ClusterTypeShoot ClusterType = "shoot"
+	// ClusterTypeSeed represents the seed cluster type.
+	ClusterTypeSeed ClusterType = "seed"
+)
+
 // ControllerResource is a combination of a kind (Infrastructure, Generic, ...) and the actual type for this
 // kind (aws-route53, gcp, auditlog, ...).
 type ControllerResource struct {
@@ -59,9 +61,6 @@ type ControllerResource struct {
 	Kind string
 	// Type is the resource type.
 	Type string
-	// GloballyEnabled determines if this resource is required by all Shoot clusters.
-	// This field is defaulted to false when kind is "Extension".
-	GloballyEnabled *bool
 	// ReconcileTimeout defines how long Gardener should wait for the resource reconciliation.
 	// This field is defaulted to 3m0s when kind is "Extension".
 	ReconcileTimeout *metav1.Duration
@@ -78,6 +77,13 @@ type ControllerResource struct {
 	// WorkerlessSupported specifies whether this ControllerResource supports Workerless Shoot clusters.
 	// This field is only relevant when kind is "Extension".
 	WorkerlessSupported *bool
+	// AutoEnable determines if this resource is automatically enabled for shoot or seed clusters, or both.
+	// This field can only be set for resources of kind "Extension".
+	AutoEnable []ClusterType
+	// ClusterCompatibility defines the compatibility of this resource with different cluster types.
+	// If compatibility is not specified, it will be defaulted to 'shoot'.
+	// This field can only be set for resources of kind "Extension".
+	ClusterCompatibility []ClusterType
 }
 
 // DeploymentRef contains information about `ControllerDeployment` references.
@@ -121,6 +127,8 @@ const (
 	BeforeKubeAPIServer ControllerResourceLifecycleStrategy = "BeforeKubeAPIServer"
 	// AfterKubeAPIServer specifies that a resource should be handled after the kube-apiserver.
 	AfterKubeAPIServer ControllerResourceLifecycleStrategy = "AfterKubeAPIServer"
+	// AfterWorker specifies that a resource should be handled after workers. This is only available during reconcile.
+	AfterWorker ControllerResourceLifecycleStrategy = "AfterWorker"
 )
 
 // ControllerResourceLifecycle defines the lifecycle of a controller resource.

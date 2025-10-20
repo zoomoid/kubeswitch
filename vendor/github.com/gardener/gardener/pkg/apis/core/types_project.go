@@ -1,16 +1,6 @@
-// Copyright 2018 SAP SE or an SAP affiliate company. All rights reserved. This file is licensed under the Apache Software License, v. 2 except as noted otherwise in the LICENSE file
+// SPDX-FileCopyrightText: SAP SE or an SAP affiliate company and Gardener contributors
 //
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//      http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// SPDX-License-Identifier: Apache-2.0
 
 package core
 
@@ -28,6 +18,7 @@ type Project struct {
 	metav1.TypeMeta
 	// Standard object metadata.
 	metav1.ObjectMeta
+
 	// Spec defines the project properties.
 	Spec ProjectSpec
 	// Most recently observed status of the Project.
@@ -41,6 +32,7 @@ type ProjectList struct {
 	metav1.TypeMeta
 	// Standard list object metadata.
 	metav1.ListMeta
+
 	// Items is the list of Projects.
 	Items []Project
 }
@@ -51,21 +43,26 @@ type ProjectSpec struct {
 	// who created the project. This field is immutable.
 	CreatedBy *rbacv1.Subject
 	// Description is a human-readable description of what the project is used for.
+	// Only letters, digits and certain punctuation characters are allowed for this field.
 	Description *string
 	// Owner is a subject representing a user name, an email address, or any other identifier of a user owning
 	// the project.
 	Owner *rbacv1.Subject
 	// Purpose is a human-readable explanation of the project's purpose.
+	// Only letters, digits and certain punctuation characters are allowed for this field.
 	Purpose *string
 	// Members is a list of subjects representing a user name, an email address, or any other identifier of a user,
 	// group, or service account that has a certain role.
 	Members []ProjectMember
 	// Namespace is the name of the namespace that has been created for the Project object.
 	// A nil value means that Gardener will determine the name of the namespace.
+	// If set, its value must be prefixed with `garden-`.
 	// This field is immutable.
 	Namespace *string
 	// Tolerations contains the default tolerations and a list for allowed taints on seed clusters.
 	Tolerations *ProjectTolerations
+	// DualApprovalForDeletion contains configuration for the dual approval concept for resource deletion.
+	DualApprovalForDeletion []DualApprovalForDeletion
 }
 
 // ProjectStatus holds the most recently observed status of the project.
@@ -88,6 +85,7 @@ type ProjectMember struct {
 	// Subject is representing a user name, an email address, or any other identifier of a user, group, or service
 	// account that has a certain role.
 	rbacv1.Subject
+
 	// Roles is a list of roles of this member.
 	Roles []string
 }
@@ -107,6 +105,16 @@ type Toleration struct {
 	Key string
 	// Value is the toleration value corresponding to the toleration key.
 	Value *string
+}
+
+// DualApprovalForDeletion contains configuration for the dual approval concept for resource deletion.
+type DualApprovalForDeletion struct {
+	// Resource is the name of the resource this applies to.
+	Resource string
+	// Selector is the label selector for the resources.
+	Selector metav1.LabelSelector
+	// IncludeServiceAccounts specifies whether the concept also applies when deletion is triggered by ServiceAccounts.
+	IncludeServiceAccounts *bool
 }
 
 const (

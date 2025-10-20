@@ -3,8 +3,8 @@ package k8s
 import (
 	"time"
 
+	"github.com/scaleway/scaleway-sdk-go/errors"
 	"github.com/scaleway/scaleway-sdk-go/internal/async"
-	"github.com/scaleway/scaleway-sdk-go/internal/errors"
 	"github.com/scaleway/scaleway-sdk-go/scw"
 )
 
@@ -43,7 +43,7 @@ func (s *API) WaitForCluster(req *WaitForClusterRequest, opts ...scw.RequestOpti
 	}
 
 	cluster, err := async.WaitSync(&async.WaitSyncConfig{
-		Get: func() (interface{}, bool, error) {
+		Get: func() (any, bool, error) {
 			cluster, err := s.GetCluster(&GetClusterRequest{
 				ClusterID: req.ClusterID,
 				Region:    req.Region,
@@ -90,12 +90,11 @@ func (s *API) WaitForPool(req *WaitForPoolRequest, opts ...scw.RequestOption) (*
 	}
 
 	pool, err := async.WaitSync(&async.WaitSyncConfig{
-		Get: func() (interface{}, bool, error) {
+		Get: func() (any, bool, error) {
 			res, err := s.GetPool(&GetPoolRequest{
 				PoolID: req.PoolID,
 				Region: req.Region,
 			}, opts...)
-
 			if err != nil {
 				return nil, false, err
 			}
@@ -138,12 +137,11 @@ func (s *API) WaitForNode(req *WaitForNodeRequest, opts ...scw.RequestOption) (*
 	}
 
 	node, err := async.WaitSync(&async.WaitSyncConfig{
-		Get: func() (interface{}, bool, error) {
+		Get: func() (any, bool, error) {
 			res, err := s.GetNode(&GetNodeRequest{
 				NodeID: req.NodeID,
 				Region: req.Region,
 			}, opts...)
-
 			if err != nil {
 				return nil, false, err
 			}
@@ -181,13 +179,20 @@ func (s *API) WaitForClusterPool(req *WaitForClusterRequest, opts ...scw.Request
 		retryInterval = *req.RetryInterval
 	}
 
-	terminalStatus := map[ClusterStatus]struct{}{
+	terminalClusterStatus := map[ClusterStatus]struct{}{
 		ClusterStatusPoolRequired: {},
 		ClusterStatusReady:        {},
 	}
 
+	terminalPoolStatus := map[PoolStatus]struct{}{
+		PoolStatusReady:   {},
+		PoolStatusWarning: {},
+	}
+
+	optsWithAllPages := append(opts, scw.WithAllPages()) //nolint:gocritic
+
 	cluster, err := async.WaitSync(&async.WaitSyncConfig{
-		Get: func() (interface{}, bool, error) {
+		Get: func() (any, bool, error) {
 			cluster, err := s.GetCluster(&GetClusterRequest{
 				ClusterID: req.ClusterID,
 				Region:    req.Region,
@@ -196,8 +201,27 @@ func (s *API) WaitForClusterPool(req *WaitForClusterRequest, opts ...scw.Request
 				return nil, false, err
 			}
 
-			_, isTerminal := terminalStatus[cluster.Status]
-			return cluster, isTerminal, nil
+			_, isTerminal := terminalClusterStatus[cluster.Status]
+			if !isTerminal {
+				return cluster, false, nil
+			}
+
+			pools, err := s.ListPools(&ListPoolsRequest{
+				Region:    req.Region,
+				ClusterID: req.ClusterID,
+			}, optsWithAllPages...)
+			if err != nil {
+				return nil, false, err
+			}
+
+			for _, pool := range pools.Pools {
+				_, isTerminal = terminalPoolStatus[pool.Status]
+				if !isTerminal {
+					return cluster, false, nil
+				}
+			}
+
+			return cluster, true, nil
 		},
 		Timeout:          timeout,
 		IntervalStrategy: async.LinearIntervalStrategy(retryInterval),

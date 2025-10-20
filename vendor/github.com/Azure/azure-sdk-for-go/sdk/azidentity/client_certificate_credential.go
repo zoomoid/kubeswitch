@@ -1,3 +1,6 @@
+//go:build go1.18
+// +build go1.18
+
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
@@ -5,179 +8,145 @@ package azidentity
 
 import (
 	"context"
-	"crypto/rsa"
+	"crypto"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/pem"
 	"errors"
-	"io/ioutil"
-	"os"
-	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
+	"github.com/AzureAD/microsoft-authentication-library-for-go/apps/confidential"
 	"golang.org/x/crypto/pkcs12"
 )
 
-// ClientCertificateCredentialOptions contain optional parameters that can be used when configuring a ClientCertificateCredential.
-// All zero-value fields will be initialized with their default values.
+const credNameCert = "ClientCertificateCredential"
+
+// ClientCertificateCredentialOptions contains optional parameters for ClientCertificateCredential.
 type ClientCertificateCredentialOptions struct {
-	// The password required to decrypt the private key.  Leave empty if there is no password.
-	Password string
-	// Set to true to include x5c header in client claims when acquiring a token to enable
-	// SubjectName and Issuer based authentication for ClientCertificateCredential.
+	azcore.ClientOptions
+
+	// AdditionallyAllowedTenants specifies additional tenants for which the credential may acquire tokens.
+	// Add the wildcard value "*" to allow the credential to acquire tokens for any tenant in which the
+	// application is registered.
+	AdditionallyAllowedTenants []string
+
+	// Cache is a persistent cache the credential will use to store the tokens it acquires, making
+	// them available to other processes and credential instances. The default, zero value means the
+	// credential will store tokens in memory and not share them with any other credential instance.
+	Cache Cache
+
+	// DisableInstanceDiscovery should be set true only by applications authenticating in disconnected clouds, or
+	// private clouds such as Azure Stack. It determines whether the credential requests Microsoft Entra instance metadata
+	// from https://login.microsoft.com before authenticating. Setting this to true will skip this request, making
+	// the application responsible for ensuring the configured authority is valid and trustworthy.
+	DisableInstanceDiscovery bool
+
+	// SendCertificateChain controls whether the credential sends the public certificate chain in the x5c
+	// header of each token request's JWT. This is required for Subject Name/Issuer (SNI) authentication.
+	// Defaults to False.
 	SendCertificateChain bool
-	// The host of the Azure Active Directory authority. The default is AzurePublicCloud.
-	// Leave empty to allow overriding the value from the AZURE_AUTHORITY_HOST environment variable.
-	AuthorityHost string
-	// HTTPClient sets the transport for making HTTP requests
-	// Leave this as nil to use the default HTTP transport
-	HTTPClient policy.Transporter
-	// Retry configures the built-in retry policy behavior
-	Retry policy.RetryOptions
-	// Telemetry configures the built-in telemetry policy behavior
-	Telemetry policy.TelemetryOptions
-	// Logging configures the built-in logging policy behavior.
-	Logging policy.LogOptions
 }
 
-// ClientCertificateCredential enables authentication of a service principal to Azure Active Directory using a certificate that is assigned to its App Registration. More information
-// on how to configure certificate authentication can be found here:
-// https://docs.microsoft.com/en-us/azure/active-directory/develop/active-directory-certificate-credentials#register-your-certificate-with-azure-ad
+// ClientCertificateCredential authenticates a service principal with a certificate.
 type ClientCertificateCredential struct {
-	client               *aadIdentityClient
-	tenantID             string        // The Azure Active Directory tenant (directory) ID of the service principal
-	clientID             string        // The client (application) ID of the service principal
-	cert                 *certContents // The contents of the certificate file
-	sendCertificateChain bool          // Determines whether to include the certificate chain in the claims to retreive a token
+	client *confidentialClient
 }
 
-// NewClientCertificateCredential creates an instance of ClientCertificateCredential with the details needed to authenticate against Azure Active Directory with the specified certificate.
-// tenantID: The Azure Active Directory tenant (directory) ID of the service principal.
-// clientID: The client (application) ID of the service principal.
-// certificatePath: The path to the client certificate used to authenticate the client.  Supported formats are PEM and PFX.
-// options: ClientCertificateCredentialOptions that can be used to provide additional configurations for the credential, such as the certificate password.
-func NewClientCertificateCredential(tenantID string, clientID string, certificatePath string, options *ClientCertificateCredentialOptions) (*ClientCertificateCredential, error) {
-	if !validTenantID(tenantID) {
-		return nil, &CredentialUnavailableError{credentialType: "Client Certificate Credential", message: tenantIDValidationErr}
-	}
-	_, err := os.Stat(certificatePath)
-	if err != nil {
-		credErr := &CredentialUnavailableError{credentialType: "Client Certificate Credential", message: "Certificate file not found in path: " + certificatePath}
-		logCredentialError(credErr.credentialType, credErr)
-		return nil, credErr
-	}
-	certData, err := ioutil.ReadFile(certificatePath)
-	if err != nil {
-		credErr := &CredentialUnavailableError{credentialType: "Client Certificate Credential", message: err.Error()}
-		logCredentialError(credErr.credentialType, credErr)
-		return nil, credErr
+// NewClientCertificateCredential constructs a ClientCertificateCredential. Pass nil for options to accept defaults. See
+// [ParseCertificates] for help loading a certificate.
+func NewClientCertificateCredential(tenantID string, clientID string, certs []*x509.Certificate, key crypto.PrivateKey, options *ClientCertificateCredentialOptions) (*ClientCertificateCredential, error) {
+	if len(certs) == 0 {
+		return nil, errors.New("at least one certificate is required")
 	}
 	if options == nil {
 		options = &ClientCertificateCredentialOptions{}
 	}
-	var cert *certContents
-	certificatePath = strings.ToUpper(certificatePath)
-	if strings.HasSuffix(certificatePath, ".PEM") {
-		cert, err = extractFromPEMFile(certData, options.Password, options.SendCertificateChain)
-	} else if strings.HasSuffix(certificatePath, ".PFX") {
-		cert, err = extractFromPFXFile(certData, options.Password, options.SendCertificateChain)
-	} else {
-		err = errors.New("only PEM and PFX files are supported")
-	}
-	if err != nil {
-		credErr := &CredentialUnavailableError{credentialType: "Client Certificate Credential", message: err.Error()}
-		logCredentialError(credErr.credentialType, credErr)
-		return nil, credErr
-	}
-	authorityHost, err := setAuthorityHost(options.AuthorityHost)
+	cred, err := confidential.NewCredFromCert(certs, key)
 	if err != nil {
 		return nil, err
 	}
-	c, err := newAADIdentityClient(authorityHost, pipelineOptions{HTTPClient: options.HTTPClient, Retry: options.Retry, Telemetry: options.Telemetry, Logging: options.Logging})
+	msalOpts := confidentialClientOptions{
+		AdditionallyAllowedTenants: options.AdditionallyAllowedTenants,
+		Cache:                      options.Cache,
+		ClientOptions:              options.ClientOptions,
+		DisableInstanceDiscovery:   options.DisableInstanceDiscovery,
+		SendX5C:                    options.SendCertificateChain,
+	}
+	c, err := newConfidentialClient(tenantID, clientID, credNameCert, cred, msalOpts)
 	if err != nil {
 		return nil, err
 	}
-	return &ClientCertificateCredential{tenantID: tenantID, clientID: clientID, cert: cert, sendCertificateChain: options.SendCertificateChain, client: c}, nil
+	return &ClientCertificateCredential{client: c}, nil
 }
 
-// contains decoded cert contents we care about
-type certContents struct {
-	fp                 fingerprint
-	pk                 *rsa.PrivateKey
-	publicCertificates []string
+// GetToken requests an access token from Microsoft Entra ID. This method is called automatically by Azure SDK clients.
+func (c *ClientCertificateCredential) GetToken(ctx context.Context, opts policy.TokenRequestOptions) (azcore.AccessToken, error) {
+	var err error
+	ctx, endSpan := runtime.StartSpan(ctx, credNameCert+"."+traceOpGetToken, c.client.azClient.Tracer(), nil)
+	defer func() { endSpan(err) }()
+	tk, err := c.client.GetToken(ctx, opts)
+	return tk, err
 }
 
-func newCertContents(blocks []*pem.Block, fromPEM bool, sendCertificateChain bool) (*certContents, error) {
-	cc := certContents{}
-	// first extract the private key
+// ParseCertificates loads certificates and a private key, in PEM or PKCS#12 format, for use with [NewClientCertificateCredential].
+// Pass nil for password if the private key isn't encrypted. This function has limitations, for example it can't decrypt keys in
+// PEM format or PKCS#12 certificates that use SHA256 for message authentication. If you encounter such limitations, consider
+// using another module to load the certificate and private key.
+func ParseCertificates(certData []byte, password []byte) ([]*x509.Certificate, crypto.PrivateKey, error) {
+	var blocks []*pem.Block
+	var err error
+	if len(password) == 0 {
+		blocks, err = loadPEMCert(certData)
+	}
+	if len(blocks) == 0 || err != nil {
+		blocks, err = loadPKCS12Cert(certData, string(password))
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	var certs []*x509.Certificate
+	var pk crypto.PrivateKey
 	for _, block := range blocks {
-		if block.Type == "PRIVATE KEY" {
-			var key interface{}
-			var err error
-			if fromPEM {
-				key, err = x509.ParsePKCS8PrivateKey(block.Bytes)
-			} else {
-				key, err = x509.ParsePKCS1PrivateKey(block.Bytes)
+		switch block.Type {
+		case "CERTIFICATE":
+			c, err := x509.ParseCertificate(block.Bytes)
+			if err != nil {
+				return nil, nil, err
+			}
+			certs = append(certs, c)
+		case "PRIVATE KEY":
+			if pk != nil {
+				return nil, nil, errors.New("certData contains multiple private keys")
+			}
+			pk, err = x509.ParsePKCS8PrivateKey(block.Bytes)
+			if err != nil {
+				pk, err = x509.ParsePKCS1PrivateKey(block.Bytes)
 			}
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
-			rsaKey, ok := key.(*rsa.PrivateKey)
-			if !ok {
-				return nil, errors.New("unexpected private key type")
+		case "RSA PRIVATE KEY":
+			if pk != nil {
+				return nil, nil, errors.New("certData contains multiple private keys")
 			}
-			cc.pk = rsaKey
-			break
-		}
-	}
-	if cc.pk == nil {
-		return nil, errors.New("missing private key")
-	}
-	// now find the certificate with the matching public key of our private key
-	for _, block := range blocks {
-		if block.Type == "CERTIFICATE" {
-			cert, err := x509.ParseCertificate(block.Bytes)
+			pk, err = x509.ParsePKCS1PrivateKey(block.Bytes)
 			if err != nil {
-				return nil, err
-			}
-			certKey, ok := cert.PublicKey.(*rsa.PublicKey)
-			if !ok {
-				// keep looking
-				continue
-			}
-			if cc.pk.E != certKey.E || cc.pk.N.Cmp(certKey.N) != 0 {
-				// keep looking
-				continue
-			}
-			// found a match
-			fp, err := newFingerprint(block)
-			if err != nil {
-				return nil, err
-			}
-			cc.fp = fp
-			break
-		}
-	}
-	if cc.fp == nil {
-		return nil, errors.New("missing certificate")
-	}
-	// now find all the public certificates to send in the x5c header
-	if sendCertificateChain {
-		for _, block := range blocks {
-			if block.Type == "CERTIFICATE" {
-				cc.publicCertificates = append(cc.publicCertificates, base64.StdEncoding.EncodeToString(block.Bytes))
+				return nil, nil, err
 			}
 		}
 	}
-	return &cc, nil
+	if len(certs) == 0 {
+		return nil, nil, errors.New("found no certificate")
+	}
+	if pk == nil {
+		return nil, nil, errors.New("found no private key")
+	}
+	return certs, pk, nil
 }
 
-func extractFromPEMFile(certData []byte, password string, sendCertificateChain bool) (*certContents, error) {
-	// TODO: wire up support for password
+func loadPEMCert(certData []byte) ([]*pem.Block, error) {
 	blocks := []*pem.Block{}
-	// read all of the PEM blocks
 	for {
 		var block *pem.Block
 		block, certData = pem.Decode(certData)
@@ -187,40 +156,21 @@ func extractFromPEMFile(certData []byte, password string, sendCertificateChain b
 		blocks = append(blocks, block)
 	}
 	if len(blocks) == 0 {
-		return nil, errors.New("didn't find any blocks in PEM file")
+		return nil, errors.New("didn't find any PEM blocks")
 	}
-	return newCertContents(blocks, true, sendCertificateChain)
+	return blocks, nil
 }
 
-func extractFromPFXFile(certData []byte, password string, sendCertificateChain bool) (*certContents, error) {
-	// convert PFX binary data to PEM blocks
+func loadPKCS12Cert(certData []byte, password string) ([]*pem.Block, error) {
 	blocks, err := pkcs12.ToPEM(certData, password)
 	if err != nil {
 		return nil, err
 	}
 	if len(blocks) == 0 {
-		return nil, errors.New("didn't find any blocks in PFX file")
+		// not mentioning PKCS12 in this message because we end up here when certData is garbage
+		return nil, errors.New("didn't find any certificate content")
 	}
-	return newCertContents(blocks, false, sendCertificateChain)
-}
-
-// GetToken obtains a token from Azure Active Directory, using the certificate in the file path.
-// scopes: The list of scopes for which the token will have access.
-// ctx: controlling the request lifetime.
-// Returns an AccessToken which can be used to authenticate service client calls.
-func (c *ClientCertificateCredential) GetToken(ctx context.Context, opts policy.TokenRequestOptions) (*azcore.AccessToken, error) {
-	tk, err := c.client.authenticateCertificate(ctx, c.tenantID, c.clientID, c.cert, c.sendCertificateChain, opts.Scopes)
-	if err != nil {
-		addGetTokenFailureLogs("Client Certificate Credential", err, true)
-		return nil, err
-	}
-	logGetTokenSuccess(c, opts)
-	return tk, nil
-}
-
-// NewAuthenticationPolicy implements the azcore.Credential interface on ClientCertificateCredential.
-func (c *ClientCertificateCredential) NewAuthenticationPolicy(options runtime.AuthenticationOptions) policy.Policy {
-	return newBearerTokenPolicy(c, options)
+	return blocks, err
 }
 
 var _ azcore.TokenCredential = (*ClientCertificateCredential)(nil)

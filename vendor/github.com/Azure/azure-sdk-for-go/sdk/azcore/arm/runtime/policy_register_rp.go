@@ -1,5 +1,5 @@
-//go:build go1.16
-// +build go1.16
+//go:build go1.18
+// +build go1.18
 
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
@@ -8,18 +8,18 @@ package runtime
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io/ioutil"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/internal/pipeline"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm/internal/resource"
+	armpolicy "github.com/Azure/azure-sdk-for-go/sdk/azcore/arm/policy"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/internal/exported"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/internal/shared"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
+	azpolicy "github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/Azure/azure-sdk-for-go/sdk/internal/log"
 )
@@ -27,43 +27,11 @@ import (
 const (
 	// LogRPRegistration entries contain information specific to the automatic registration of an RP.
 	// Entries of this classification are written IFF the policy needs to take any action.
-	LogRPRegistration log.Classification = "RPRegistration"
+	LogRPRegistration log.Event = "RPRegistration"
 )
 
-// RegistrationOptions configures the registration policy's behavior.
-// All zero-value fields will be initialized with their default values.
-type RegistrationOptions struct {
-	// MaxAttempts is the total number of times to attempt automatic registration
-	// in the event that an attempt fails.
-	// The default value is 3.
-	// Set to a value less than zero to disable the policy.
-	MaxAttempts int
-
-	// PollingDelay is the amount of time to sleep between polling intervals.
-	// The default value is 15 seconds.
-	// A value less than zero means no delay between polling intervals (not recommended).
-	PollingDelay time.Duration
-
-	// PollingDuration is the amount of time to wait before abandoning polling.
-	// The default valule is 5 minutes.
-	// NOTE: Setting this to a small value might cause the policy to prematurely fail.
-	PollingDuration time.Duration
-
-	// HTTPClient sets the transport for making HTTP requests.
-	HTTPClient policy.Transporter
-
-	// Retry configures the built-in retry policy behavior.
-	Retry policy.RetryOptions
-
-	// Telemetry configures the built-in telemetry policy behavior.
-	Telemetry policy.TelemetryOptions
-
-	// Logging configures the built-in logging policy behavior.
-	Logging policy.LogOptions
-}
-
 // init sets any default values
-func (r *RegistrationOptions) init() {
+func setDefaults(r *armpolicy.RegistrationOptions) {
 	if r.MaxAttempts == 0 {
 		r.MaxAttempts = 3
 	} else if r.MaxAttempts < 0 {
@@ -77,42 +45,44 @@ func (r *RegistrationOptions) init() {
 	if r.PollingDuration == 0 {
 		r.PollingDuration = 5 * time.Minute
 	}
+	if len(r.StatusCodes) == 0 {
+		r.StatusCodes = []int{http.StatusConflict}
+	}
 }
 
-// NewRPRegistrationPolicy creates a policy object configured using the specified endpoint,
-// credentials and options.  The policy controls if an unregistered resource provider should
-// automatically be registered. See https://aka.ms/rps-not-found for more information.
-// Pass nil to accept the default options; this is the same as passing a zero-value options.
-func NewRPRegistrationPolicy(endpoint string, cred azcore.Credential, o *RegistrationOptions) policy.Policy {
+// NewRPRegistrationPolicy creates a policy object configured using the specified options.
+// The policy controls whether an unregistered resource provider should automatically be
+// registered. See https://aka.ms/rps-not-found for more information.
+func NewRPRegistrationPolicy(cred azcore.TokenCredential, o *armpolicy.RegistrationOptions) (azpolicy.Policy, error) {
 	if o == nil {
-		o = &RegistrationOptions{}
+		o = &armpolicy.RegistrationOptions{}
 	}
+	conf, err := getConfiguration(&o.ClientOptions)
+	if err != nil {
+		return nil, err
+	}
+	authPolicy := NewBearerTokenPolicy(cred, &armpolicy.BearerTokenOptions{Scopes: []string{conf.Audience + "/.default"}})
 	p := &rpRegistrationPolicy{
-		endpoint: endpoint,
-		pipeline: runtime.NewPipeline(o.HTTPClient,
-			runtime.NewTelemetryPolicy(shared.Module, shared.Version, &o.Telemetry),
-			runtime.NewRetryPolicy(&o.Retry),
-			cred.NewAuthenticationPolicy(runtime.AuthenticationOptions{TokenRequest: policy.TokenRequestOptions{Scopes: []string{shared.EndpointToScope(endpoint)}}}),
-			runtime.NewLogPolicy(&o.Logging)),
-		options: *o,
+		endpoint: conf.Endpoint,
+		pipeline: runtime.NewPipeline(shared.Module, shared.Version, runtime.PipelineOptions{PerRetry: []azpolicy.Policy{authPolicy}}, &o.ClientOptions),
+		options:  *o,
 	}
 	// init the copy
-	p.options.init()
-	return p
+	setDefaults(&p.options)
+	return p, nil
 }
 
 type rpRegistrationPolicy struct {
 	endpoint string
-	pipeline pipeline.Pipeline
-	options  RegistrationOptions
+	pipeline runtime.Pipeline
+	options  armpolicy.RegistrationOptions
 }
 
-func (r *rpRegistrationPolicy) Do(req *policy.Request) (*http.Response, error) {
+func (r *rpRegistrationPolicy) Do(req *azpolicy.Request) (*http.Response, error) {
 	if r.options.MaxAttempts == 0 {
 		// policy is disabled
 		return req.Next()
 	}
-	const unregisteredRPCode = "MissingSubscriptionRegistration"
 	const registeredState = "Registered"
 	var rp string
 	var resp *http.Response
@@ -121,7 +91,7 @@ func (r *rpRegistrationPolicy) Do(req *policy.Request) (*http.Response, error) {
 		// make the original request
 		resp, err = req.Next()
 		// getting a 409 is the first indication that the RP might need to be registered, check error response
-		if err != nil || resp.StatusCode != http.StatusConflict {
+		if err != nil || !runtime.HasStatusCode(resp, r.options.StatusCodes...) {
 			return resp, err
 		}
 		var reqErr requestError
@@ -129,23 +99,21 @@ func (r *rpRegistrationPolicy) Do(req *policy.Request) (*http.Response, error) {
 			return resp, err
 		}
 		if reqErr.ServiceError == nil {
-			return resp, errors.New("missing error information")
-		}
-		if !strings.EqualFold(reqErr.ServiceError.Code, unregisteredRPCode) {
-			// not a 409 due to unregistered RP
+			// missing service error info. just return the response
+			// to the caller so its error unmarshalling will kick in
 			return resp, err
 		}
-		// RP needs to be registered.  start by getting the subscription ID from the original request
-		subID, err := getSubscription(req.Raw().URL.Path)
+		if !isUnregisteredRPCode(reqErr.ServiceError.Code) {
+			// not a 409 due to unregistered RP. just return the response
+			// to the caller so its error unmarshalling will kick in
+			return resp, err
+		}
+		res, err := resource.ParseResourceID(req.Raw().URL.Path)
 		if err != nil {
 			return resp, err
 		}
-		// now get the RP from the error
-		rp, err = getProvider(reqErr)
-		if err != nil {
-			return resp, err
-		}
-		logRegistrationExit := func(v interface{}) {
+		rp = res.ResourceType.Namespace
+		logRegistrationExit := func(v any) {
 			log.Writef(LogRPRegistration, "END registration for %s: %v", rp, v)
 		}
 		log.Writef(LogRPRegistration, "BEGIN registration for %s", rp)
@@ -154,14 +122,15 @@ func (r *rpRegistrationPolicy) Do(req *policy.Request) (*http.Response, error) {
 		rpOps := &providersOperations{
 			p:     r.pipeline,
 			u:     r.endpoint,
-			subID: subID,
+			subID: res.SubscriptionID,
 		}
-		if _, err = rpOps.Register(req.Raw().Context(), rp); err != nil {
+		if _, err = rpOps.Register(&shared.ContextWithDeniedValues{Context: req.Raw().Context()}, rp); err != nil {
 			logRegistrationExit(err)
 			return resp, err
 		}
+
 		// RP was registered, however we need to wait for the registration to complete
-		pollCtx, pollCancel := context.WithTimeout(req.Raw().Context(), r.options.PollingDuration)
+		pollCtx, pollCancel := context.WithTimeout(&shared.ContextWithDeniedValues{Context: req.Raw().Context()}, r.options.PollingDuration)
 		var lastRegState string
 		for {
 			// get the current registration state
@@ -202,21 +171,20 @@ func (r *rpRegistrationPolicy) Do(req *policy.Request) (*http.Response, error) {
 	return resp, fmt.Errorf("exceeded attempts to register %s", rp)
 }
 
-func getSubscription(path string) (string, error) {
-	parts := strings.Split(path, "/")
-	for i, v := range parts {
-		if v == "subscriptions" && (i+1) < len(parts) {
-			return parts[i+1], nil
-		}
-	}
-	return "", fmt.Errorf("failed to obtain subscription ID from %s", path)
+var unregisteredRPCodes = []string{
+	"MissingSubscriptionRegistration",
+	"MissingRegistrationForResourceProvider",
+	"Subscription Not Registered",
+	"SubscriptionNotRegistered",
 }
 
-func getProvider(re requestError) (string, error) {
-	if len(re.ServiceError.Details) > 0 {
-		return re.ServiceError.Details[0].Target, nil
+func isUnregisteredRPCode(errorCode string) bool {
+	for _, code := range unregisteredRPCodes {
+		if strings.EqualFold(errorCode, code) {
+			return true
+		}
 	}
-	return "", errors.New("unexpected empty Details")
+	return false
 }
 
 // minimal error definitions to simplify detection
@@ -225,13 +193,7 @@ type requestError struct {
 }
 
 type serviceError struct {
-	Code    string                `json:"code"`
-	Details []serviceErrorDetails `json:"details"`
-}
-
-type serviceErrorDetails struct {
-	Code   string `json:"code"`
-	Target string `json:"target"`
+	Code string `json:"code"`
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////
@@ -240,30 +202,30 @@ type serviceErrorDetails struct {
 ///////////////////////////////////////////////////////////////////////////////////////////////
 
 type providersOperations struct {
-	p     pipeline.Pipeline
+	p     runtime.Pipeline
 	u     string
 	subID string
 }
 
 // Get - Gets the specified resource provider.
-func (client *providersOperations) Get(ctx context.Context, resourceProviderNamespace string) (*ProviderResponse, error) {
+func (client *providersOperations) Get(ctx context.Context, resourceProviderNamespace string) (providerResponse, error) {
 	req, err := client.getCreateRequest(ctx, resourceProviderNamespace)
 	if err != nil {
-		return nil, err
+		return providerResponse{}, err
 	}
 	resp, err := client.p.Do(req)
 	if err != nil {
-		return nil, err
+		return providerResponse{}, err
 	}
 	result, err := client.getHandleResponse(resp)
 	if err != nil {
-		return nil, err
+		return providerResponse{}, err
 	}
 	return result, nil
 }
 
 // getCreateRequest creates the Get request.
-func (client *providersOperations) getCreateRequest(ctx context.Context, resourceProviderNamespace string) (*policy.Request, error) {
+func (client *providersOperations) getCreateRequest(ctx context.Context, resourceProviderNamespace string) (*azpolicy.Request, error) {
 	urlPath := "/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}"
 	urlPath = strings.ReplaceAll(urlPath, "{resourceProviderNamespace}", url.PathEscape(resourceProviderNamespace))
 	urlPath = strings.ReplaceAll(urlPath, "{subscriptionId}", url.PathEscape(client.subID))
@@ -278,49 +240,37 @@ func (client *providersOperations) getCreateRequest(ctx context.Context, resourc
 }
 
 // getHandleResponse handles the Get response.
-func (client *providersOperations) getHandleResponse(resp *http.Response) (*ProviderResponse, error) {
+func (client *providersOperations) getHandleResponse(resp *http.Response) (providerResponse, error) {
 	if !runtime.HasStatusCode(resp, http.StatusOK) {
-		return nil, client.getHandleError(resp)
+		return providerResponse{}, exported.NewResponseError(resp)
 	}
-	result := ProviderResponse{RawResponse: resp}
+	result := providerResponse{RawResponse: resp}
 	err := runtime.UnmarshalAsJSON(resp, &result.Provider)
 	if err != nil {
-		return nil, err
+		return providerResponse{}, err
 	}
-	return &result, err
-}
-
-// getHandleError handles the Get error response.
-func (client *providersOperations) getHandleError(resp *http.Response) error {
-	body, err := ioutil.ReadAll(resp.Body)
-	if err != nil {
-		return shared.NewResponseError(err, resp)
-	}
-	if len(body) == 0 {
-		return shared.NewResponseError(errors.New(resp.Status), resp)
-	}
-	return shared.NewResponseError(errors.New(string(body)), resp)
+	return result, err
 }
 
 // Register - Registers a subscription with a resource provider.
-func (client *providersOperations) Register(ctx context.Context, resourceProviderNamespace string) (*ProviderResponse, error) {
+func (client *providersOperations) Register(ctx context.Context, resourceProviderNamespace string) (providerResponse, error) {
 	req, err := client.registerCreateRequest(ctx, resourceProviderNamespace)
 	if err != nil {
-		return nil, err
+		return providerResponse{}, err
 	}
 	resp, err := client.p.Do(req)
 	if err != nil {
-		return nil, err
+		return providerResponse{}, err
 	}
 	result, err := client.registerHandleResponse(resp)
 	if err != nil {
-		return nil, err
+		return providerResponse{}, err
 	}
 	return result, nil
 }
 
 // registerCreateRequest creates the Register request.
-func (client *providersOperations) registerCreateRequest(ctx context.Context, resourceProviderNamespace string) (*policy.Request, error) {
+func (client *providersOperations) registerCreateRequest(ctx context.Context, resourceProviderNamespace string) (*azpolicy.Request, error) {
 	urlPath := "/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}/register"
 	urlPath = strings.ReplaceAll(urlPath, "{resourceProviderNamespace}", url.PathEscape(resourceProviderNamespace))
 	urlPath = strings.ReplaceAll(urlPath, "{subscriptionId}", url.PathEscape(client.subID))
@@ -335,41 +285,29 @@ func (client *providersOperations) registerCreateRequest(ctx context.Context, re
 }
 
 // registerHandleResponse handles the Register response.
-func (client *providersOperations) registerHandleResponse(resp *http.Response) (*ProviderResponse, error) {
+func (client *providersOperations) registerHandleResponse(resp *http.Response) (providerResponse, error) {
 	if !runtime.HasStatusCode(resp, http.StatusOK) {
-		return nil, client.registerHandleError(resp)
+		return providerResponse{}, exported.NewResponseError(resp)
 	}
-	result := ProviderResponse{RawResponse: resp}
+	result := providerResponse{RawResponse: resp}
 	err := runtime.UnmarshalAsJSON(resp, &result.Provider)
 	if err != nil {
-		return nil, err
+		return providerResponse{}, err
 	}
-	return &result, err
-}
-
-// registerHandleError handles the Register error response.
-func (client *providersOperations) registerHandleError(resp *http.Response) error {
-	body, err := ioutil.ReadAll(resp.Body)
-	if err != nil {
-		return shared.NewResponseError(err, resp)
-	}
-	if len(body) == 0 {
-		return shared.NewResponseError(errors.New(resp.Status), resp)
-	}
-	return shared.NewResponseError(errors.New(string(body)), resp)
+	return result, err
 }
 
 // ProviderResponse is the response envelope for operations that return a Provider type.
-type ProviderResponse struct {
+type providerResponse struct {
 	// Resource provider information.
-	Provider *Provider
+	Provider *provider
 
 	// RawResponse contains the underlying HTTP response.
 	RawResponse *http.Response
 }
 
 // Provider - Resource provider information.
-type Provider struct {
+type provider struct {
 	// The provider ID.
 	ID *string `json:"id,omitempty"`
 

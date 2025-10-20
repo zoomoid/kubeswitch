@@ -1,16 +1,6 @@
-// Copyright 2019 SAP SE or an SAP affiliate company. All rights reserved. This file is licensed under the Apache Software License, v. 2 except as noted otherwise in the LICENSE file
+// SPDX-FileCopyrightText: SAP SE or an SAP affiliate company and Gardener contributors
 //
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//      http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// SPDX-License-Identifier: Apache-2.0
 
 package v1alpha1
 
@@ -28,8 +18,13 @@ import (
 // +k8s:deepcopy-gen:interfaces=k8s.io/apimachinery/pkg/runtime.Object
 
 // GardenletConfiguration defines the configuration for the Gardenlet.
+//
+// Note: Most fields need to be optional (pointers) to allow ManagedSeed's gardenlet configuration
+// to be merged with the parent gardenlet configuration.
+// For more information, see the ManagedSeed's '.spec.gardenlet.mergeWithParent' field.
 type GardenletConfiguration struct {
 	metav1.TypeMeta `json:",inline"`
+
 	// GardenClientConnection specifies the kubeconfig file and the client connection settings
 	// for the proxy server to use when communicating with the garden apiserver.
 	// +optional
@@ -96,12 +91,15 @@ type GardenletConfiguration struct {
 // for the proxy server to use when communicating with the garden apiserver.
 type GardenClientConnection struct {
 	componentbaseconfigv1alpha1.ClientConnectionConfiguration `json:",inline"`
+
 	// GardenClusterAddress is the external address that the gardenlets can use to remotely connect to the Garden
 	// cluster. It is needed in case the gardenlet deploys itself into ManagedSeeds.
 	// +optional
 	GardenClusterAddress *string `json:"gardenClusterAddress,omitempty"`
-	// GardenClusterCACert is the external address that the gardenlets can use to remotely connect to the Garden
-	// cluster. It is needed in case the gardenlet deploys itself into ManagedSeeds.
+	// GardenClusterCACert is CA that the gardenlets can use to verify the identity of the Garden cluster.
+	// Deprecated: This filed is deprecated and will be removed in Gardener v1.125.
+	// Garden cluster CA is now automatically set while gardenlet is bootstrapped. After that the gardenlet updates the
+	// CA from the garden cluster automatically. You can already enable this behavior by leaving the field empty.
 	// +optional
 	GardenClusterCACert []byte `json:"gardenClusterCACert,omitempty"`
 	// BootstrapKubeconfig is a reference to a secret that contains a data key 'kubeconfig' whose value
@@ -173,6 +171,9 @@ type GardenletControllerConfiguration struct {
 	// ControllerInstallationRequired defines the configuration of the ControllerInstallationRequired controller.
 	// +optional
 	ControllerInstallationRequired *ControllerInstallationRequiredControllerConfiguration `json:"controllerInstallationRequired,omitempty"`
+	// Gardenlet defines the configuration of the Gardenlet controller.
+	// +optional
+	Gardenlet *GardenletObjectControllerConfiguration `json:"gardenlet,omitempty"`
 	// Seed defines the configuration of the Seed controller.
 	// +optional
 	Seed *SeedControllerConfiguration `json:"seed,omitempty"`
@@ -188,15 +189,24 @@ type GardenletControllerConfiguration struct {
 	// ShootState defines the configuration of the ShootState controller.
 	// +optional
 	ShootState *ShootStateControllerConfiguration `json:"shootState,omitempty"`
+	// ShootStatus defines the configuration of the ShootStatus controller.
+	// +optional
+	ShootStatus *ShootStatusControllerConfiguration `json:"shootStatus,omitempty"`
 	// NetworkPolicy defines the configuration of the NetworkPolicy controller
 	// +optional
 	NetworkPolicy *NetworkPolicyControllerConfiguration `json:"networkPolicy,omitempty"`
 	// ManagedSeed defines the configuration of the ManagedSeed controller.
 	// +optional
 	ManagedSeed *ManagedSeedControllerConfiguration `json:"managedSeed,omitempty"`
-	// TokenRequestorControllerConfiguration defines the configuration of the TokenRequestor controller.
+	// TokenRequestorServiceAccount defines the configuration of the TokenRequestorServiceAccount controller.
 	// +optional
-	TokenRequestor *TokenRequestorControllerConfiguration `json:"tokenRequestor,omitempty"`
+	TokenRequestorServiceAccount *TokenRequestorServiceAccountControllerConfiguration `json:"tokenRequestor,omitempty"` // The name of the field differs from the json property in order to not introduce incompatible changes when it was changed after its first introduction.
+	// TokenRequestorWorkloadIdentity defines the configuration of the TokenRequestorWorkloadIdentity controller.
+	// +optional
+	TokenRequestorWorkloadIdentity *TokenRequestorWorkloadIdentityControllerConfiguration `json:"tokenRequestorWorkloadIdentity,omitempty"`
+	// VPAEvictionRequirements defines the configuration of the VPAEvictionRequirements controller.
+	// +optional
+	VPAEvictionRequirements *VPAEvictionRequirementsControllerConfiguration `json:"vpaEvictionRequirements,omitempty"`
 }
 
 // BackupBucketControllerConfiguration defines the configuration of the BackupBucket
@@ -365,6 +375,13 @@ type ShootStateControllerConfiguration struct {
 	SyncPeriod *metav1.Duration `json:"syncPeriod,omitempty"`
 }
 
+// ShootStatusControllerConfiguration defines the configuration of the ShootStatus controller.
+type ShootStatusControllerConfiguration struct {
+	// ConcurrentSyncs is the number of workers used for the controller to work on events.
+	// +optional
+	ConcurrentSyncs *int `json:"concurrentSyncs,omitempty"`
+}
+
 // StaleExtensionHealthChecks defines the configuration of the check for stale extension health checks.
 type StaleExtensionHealthChecks struct {
 	// Enabled specifies whether the check for stale extensions health checks is enabled.
@@ -397,6 +414,13 @@ type NetworkPolicyControllerConfiguration struct {
 	AdditionalNamespaceSelectors []metav1.LabelSelector `json:"additionalNamespaceSelectors,omitempty"`
 }
 
+// GardenletObjectControllerConfiguration defines the configuration of the Gardenlet controller.
+type GardenletObjectControllerConfiguration struct {
+	// SyncPeriod is the duration how often the existing resources are reconciled.
+	// +optional
+	SyncPeriod *metav1.Duration `json:"syncPeriod,omitempty"`
+}
+
 // ManagedSeedControllerConfiguration defines the configuration of the ManagedSeed controller.
 type ManagedSeedControllerConfiguration struct {
 	// ConcurrentSyncs is the number of workers used for the controller to work on
@@ -420,8 +444,22 @@ type ManagedSeedControllerConfiguration struct {
 	JitterUpdates *bool `json:"jitterUpdates,omitempty"`
 }
 
-// TokenRequestorControllerConfiguration defines the configuration of the TokenRequestor controller.
-type TokenRequestorControllerConfiguration struct {
+// TokenRequestorServiceAccountControllerConfiguration defines the configuration of the TokenRequestorServiceAccount controller.
+type TokenRequestorServiceAccountControllerConfiguration struct {
+	// ConcurrentSyncs is the number of workers used for the controller to work on events.
+	// +optional
+	ConcurrentSyncs *int `json:"concurrentSyncs,omitempty"`
+}
+
+// TokenRequestorWorkloadIdentityControllerConfiguration defines the configuration of the TokenRequestorWorkloadIdentity controller.
+type TokenRequestorWorkloadIdentityControllerConfiguration struct {
+	// ConcurrentSyncs is the number of workers used for the controller to work on events.
+	// +optional
+	ConcurrentSyncs *int `json:"concurrentSyncs,omitempty"`
+}
+
+// VPAEvictionRequirementsControllerConfiguration defines the configuration of the VPAEvictionRequirements controller.
+type VPAEvictionRequirementsControllerConfiguration struct {
 	// ConcurrentSyncs is the number of workers used for the controller to work on events.
 	// +optional
 	ConcurrentSyncs *int `json:"concurrentSyncs,omitempty"`
@@ -556,7 +594,7 @@ type ETCDConfig struct {
 	BackupLeaderElection *ETCDBackupLeaderElection `json:"backupLeaderElection,omitempty"`
 	// FeatureGates is a map of feature names to bools that enable or disable alpha/experimental
 	// features. This field modifies piecemeal the built-in default values from
-	// "github.com/gardener/etcd-druid/pkg/features/features.go".
+	// "github.com/gardener/etcd-druid/internal/features/features.go".
 	// Default: nil
 	// +optional
 	FeatureGates map[string]bool `json:"featureGates,omitempty"`
@@ -663,9 +701,6 @@ type RemoteWriteMonitoringConfig struct {
 	// Keep contains a list of metrics that will be remote written
 	// +optional
 	Keep []string `json:"keep,omitempty"`
-	// QueueConfig contains the queue_config for prometheus remote write.
-	// +optional
-	QueueConfig *string `json:"queueConfig,omitempty"`
 }
 
 const (
