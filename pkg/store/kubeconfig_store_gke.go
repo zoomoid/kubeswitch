@@ -21,17 +21,18 @@ import (
 	"strings"
 	"time"
 
+	container "cloud.google.com/go/container/apiv1"
+	"cloud.google.com/go/container/apiv1/containerpb"
+	cloudresourcemanager "cloud.google.com/go/resourcemanager/apiv3"
+	"cloud.google.com/go/resourcemanager/apiv3/resourcemanagerpb"
+	storetypes "github.com/danielfoehrkn/kubeswitch/pkg/store/types"
+	"github.com/danielfoehrkn/kubeswitch/types"
 	"github.com/sirupsen/logrus"
-	"google.golang.org/api/container/v1"
 	"gopkg.in/yaml.v3"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/apimachinery/pkg/util/sets"
 	apiv1 "k8s.io/client-go/tools/clientcmd/api/v1"
-
-	storetypes "github.com/danielfoehrkn/kubeswitch/pkg/store/types"
-	"github.com/danielfoehrkn/kubeswitch/types"
-	"google.golang.org/api/cloudresourcemanager/v1"
 )
 
 var (
@@ -73,7 +74,7 @@ func NewGKEStore(store types.KubeconfigStore, stateDir string) (*GKEStore, error
 		Config:             gkeStoreConfig,
 		StateDirectory:     stateDir,
 		ProjectNameToID:    map[string]string{},
-		DiscoveredClusters: map[string]*container.Cluster{},
+		DiscoveredClusters: map[string]*containerpb.Cluster{},
 	}, nil
 }
 
@@ -91,7 +92,7 @@ func (s *GKEStore) InitializeGKEStore() error {
 	// Later, also support API keys provided with the store configuration
 	// please see: https://pkg.go.dev/google.golang.org/api/container/v1
 	// and: https://cloud.google.com/docs/authentication/production#automatically
-	client, err := container.NewService(ctx)
+	client, err := container.NewClusterManagerClient(ctx)
 	if err != nil {
 		// this can happen when there are no application-default credentials available on the local disk
 		// try to re-authenticate using local gcloud installation
@@ -108,7 +109,7 @@ func (s *GKEStore) InitializeGKEStore() error {
 		s.Logger.Infof("Sucessfully obtained application default credentials.")
 
 		// try again with obtained credentials
-		client, err = container.NewService(ctx)
+		client, err = container.NewClusterManagerClient(ctx)
 		if err != nil {
 			return fmt.Errorf("failed to create Google Kubernetes Engine client: %w", err)
 		}
@@ -130,36 +131,36 @@ func (s *GKEStore) InitializeGKEStore() error {
 	// Discover projects in this account
 	allowedProjectIDs := sets.NewString(s.Config.ProjectIDs...)
 
-	cloudResourceManagerService, err := cloudresourcemanager.NewService(ctx)
+	cloudResourceManagerService, err := cloudresourcemanager.NewProjectsClient(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to create cloud resource manager client: %w", err)
 	}
 
-	req := cloudResourceManagerService.Projects.List()
-	if err := req.Pages(ctx, func(page *cloudresourcemanager.ListProjectsResponse) error {
-		for _, project := range page.Projects {
-			if allowedProjectIDs.Len() > 0 && !allowedProjectIDs.Has(project.ProjectId) {
-				continue
+	req := cloudResourceManagerService.ListProjects(ctx, &resourcemanagerpb.ListProjectsRequest{}).All()
+
+	for project, err := range req {
+		if err != nil {
+			// this might happen when the JWT token (id token) from Googles OIDC provider has expired
+			// so the actual request against the API returns 401
+			// Try to re-authenticate using gcloud!
+			if len(gcloudBinaryPath) == 0 {
+				return fmt.Errorf("failed to list Google cloud projects. This indicates either connectivity issues or invalid credentials. Make sure you are connected to the internet and that the `gcloud` CLI is installed for authentication. (Try running: `gcloud auth application-default login`): %w", err)
 			}
-			// remember project name -> project ID
-			s.ProjectNameToID[project.Name] = project.ProjectId
-		}
-		return nil
-	}); err != nil {
-		// this might happen when the JWT token (id token) from Googles OIDC provider has expired
-		// so the actual request against the API returns 401
-		// Try to re-authenticate using gcloud!
-		if len(gcloudBinaryPath) == 0 {
-			return fmt.Errorf("failed to list Google cloud projects. This indicates either connectivity issues or invalid credentials. Make sure you are connected to the internet and that the `gcloud` CLI is installed for authentication. (Try running: `gcloud auth application-default login`): %w", err)
-		}
 
-		// gcloud auth application-default login
-		_, errExec := exec.Command(gcloudBinaryPath, "auth", "application-default", "login").Output()
-		if errExec != nil {
-			return fmt.Errorf("failed to list Google Cloud projects probably due to permission issues. Also failed to acquire application-default credentials via gcloud OIDC authentication flow: %v: %v", errExec, err)
-		}
+			// gcloud auth application-default login
+			_, errExec := exec.Command(gcloudBinaryPath, "auth", "application-default", "login").Output()
+			if errExec != nil {
+				return fmt.Errorf("failed to list Google Cloud projects probably due to permission issues. Also failed to acquire application-default credentials via gcloud OIDC authentication flow: %v: %v", errExec, err)
+			}
 
-		s.Logger.Infof("Sucessfully obtained application default credentials.")
+			s.Logger.Infof("Sucessfully obtained application default credentials.")
+			return nil
+		}
+		if allowedProjectIDs.Len() > 0 && !allowedProjectIDs.Has(project.ProjectId) {
+			continue
+		}
+		// remember project name -> project ID
+		s.ProjectNameToID[project.Name] = project.ProjectId
 	}
 
 	if len(s.ProjectNameToID) == 0 {
@@ -182,7 +183,9 @@ func (s *GKEStore) StartSearch(channel chan storetypes.SearchResult) {
 	}
 
 	for projectName, projectId := range s.ProjectNameToID {
-		resp, err := s.GkeClient.Projects.Locations.Clusters.List(fmt.Sprintf("projects/%s/locations/-", projectId)).Context(ctx).Do()
+		resp, err := s.GkeClient.ListClusters(ctx, &containerpb.ListClustersRequest{
+			Parent: fmt.Sprintf("projects/%s/locations/-", projectId),
+		})
 		if err != nil {
 			channel <- storetypes.SearchResult{
 				Error: fmt.Errorf("failed to list GKE clusters for project with ID %q: %w", projectId, err),
@@ -270,7 +273,9 @@ func (s *GKEStore) GetKubeconfigForPath(path string, _ map[string]string) ([]byt
 		// The name (project, location, cluster) of the cluster to retrieve.
 		// Specified in the format 'projects/*/locations/*/clusters/*'.
 		name := fmt.Sprintf("projects/%s/locations/%s/clusters/%s", projectID, location, clusterName)
-		resp, err := s.GkeClient.Projects.Locations.Clusters.Get(name).Context(ctx).Do()
+		resp, err := s.GkeClient.GetCluster(ctx, &containerpb.GetClusterRequest{
+			Name: name,
+		})
 		if err != nil {
 			return nil, fmt.Errorf("failed to get GKE cluster with name %q for project with ID %q: %w", clusterName, projectID, err)
 		}
